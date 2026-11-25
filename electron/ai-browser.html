@@ -325,7 +325,8 @@
       width: 18px !important;
       min-width: 18px !important;
       opacity: 0.55;
-      overflow: hidden;
+      overflow-x: hidden;
+      overflow-y: auto;
       background: linear-gradient(90deg, rgba(167,139,250,0.22), rgba(167,139,250,0.06));
       border-right: 1px solid rgba(167,139,250,0.35);
       transition: width .42s cubic-bezier(0.16, 1, 0.3, 1), opacity .3s ease, background .3s ease;
@@ -335,12 +336,17 @@
       min-width: var(--tab-sidebar-w, 52px) !important;
       opacity: 1;
       background: rgba(8,10,22,0.96);
+      overflow-y: auto !important;
     }
     /* Hide the inner buttons while collapsed so the sidebar reads as a clean
        slim dock handle (no clipped icons peeking out). They fade back in as it
        expands. */
     body.neo-hover-left #sidebarLeft > *,
     body.neo-hover-right #sidebarRight > * { opacity: 0; transition: opacity .18s ease; }
+    body.neo-hover-left #sidebarLeft:hover,
+    body.neo-over-left #sidebarLeft {
+      overflow-y: auto !important;
+    }
     body.neo-hover-left #sidebarLeft:hover > *,
     body.neo-hover-right #sidebarRight:hover > *,
     body.neo-over-left #sidebarLeft > *,
@@ -350,7 +356,8 @@
       width: 18px !important;
       min-width: 18px !important;
       opacity: 0.55;
-      overflow: hidden;
+      overflow-x: hidden;
+      overflow-y: auto;
       background: linear-gradient(-90deg, rgba(167,139,250,0.22), rgba(167,139,250,0.06));
       border-left: 1px solid rgba(167,139,250,0.35);
       transition: width .42s cubic-bezier(0.16, 1, 0.3, 1), opacity .3s ease, background .3s ease;
@@ -360,6 +367,7 @@
       min-width: var(--btn-sidebar-w, 52px) !important;
       opacity: 1;
       background: rgba(8,10,22,0.96);
+      overflow-y: auto !important;
     }
     body.neo-hover-search #homeSearchContainer {
       opacity: 0;
@@ -7842,6 +7850,51 @@
     .neo-suggest-item-icon { width: 32px; height: 32px; border-radius: 8px; background: rgba(100,180,255,0.08); display: flex; align-items: center; justify-content: center; font-size: 14px; color: rgba(100,180,255,0.6); flex-shrink: 0; }
     .neo-suggest-item-info { flex: 1; min-width: 0; }
     .neo-suggest-item-name { font-size: 12px; font-weight: 600; color: rgba(255,255,255,0.8); }
+    .neo-suggest-item-user { font-size: 11px; color: rgba(255,255,255,0.45); margin-top: 1px; }
+    .neo-suggest-actions { display: flex; gap: 8px; margin-top: 4px; }
+    .neo-suggest-cancel { padding: 6px 16px; border: 1px solid rgba(255,255,255,0.15); border-radius: 8px; background: rgba(255,255,255,0.05); color: rgba(255,255,255,0.6); font-size: 12px; cursor: pointer; transition: 0.15s; }
+    .neo-suggest-cancel:hover { background: rgba(255,255,255,0.1); color: rgba(255,255,255,0.85); }
+
+    /* ===== Chrome Sign-In Sync Popup ===== */
+    .neo-chrome-popup {
+      position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+      background: rgba(15,18,36,0.98); backdrop-filter: blur(20px);
+      border: 1px solid rgba(100,180,255,0.15); border-radius: 16px;
+      padding: 24px 28px; width: 380px; max-width: 90vw; z-index: 100200;
+      box-shadow: 0 24px 80px rgba(0,0,0,0.6), 0 0 40px rgba(100,180,255,0.06);
+      display: none; animation: vaMsgIn 0.25s ease;
+    }
+    .neo-chrome-popup.visible { display: block; }
+    .neo-chrome-overlay {
+      position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+      background: rgba(0,0,0,0.5); backdrop-filter: blur(4px);
+      z-index: 100199; display: none;
+    }
+    .neo-chrome-overlay.visible { display: block; }
+    .neo-chrome-icon { width: 48px; height: 48px; border-radius: 12px; background: rgba(60,90,140,0.3); display: flex; align-items: center; justify-content: center; font-size: 24px; margin-bottom: 12px; }
+    .neo-chrome-title { font-size: 16px; font-weight: 700; color: #fff; margin-bottom: 6px; }
+    .neo-chrome-sub { font-size: 12px; color: rgba(255,255,255,0.5); margin-bottom: 16px; line-height: 1.4; }
+    .neo-chrome-site-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); border-radius: 10px; margin-bottom: 6px; cursor: pointer; transition: 0.15s; }
+    .neo-chrome-site-row:hover { background: rgba(100,180,255,0.08); border-color: rgba(100,180,255,0.2); }
+    .neo-chrome-site-row.selected { background: rgba(100,180,255,0.12); border-color: rgba(100,180,255,0.3); }
+    .neo-chrome-site-dot { width: 8px; height: 8px; border-radius: 50%; background: rgba(100,180,255,0.4); flex-shrink: 0; }
+    .neo-chrome-site-row.selected .neo-chrome-site-dot { background: #00fff9; box-shadow: 0 0 8px rgba(0,255,249,0.4); }
+    .neo-chrome-site-name { font-size: 13px; font-weight: 500; color: rgba(255,255,255,0.85); flex: 1; }
+    .neo-chrome-site-count { font-size: 10px; color: rgba(255,255,255,0.3); background: rgba(255,255,255,0.06); padding: 2px 8px; border-radius: 10px; }
+    .neo-chrome-check { position: absolute; right: 8px; font-size: 16px; color: #00fff9; opacity: 0; transition: 0.15s; }
+    .neo-chrome-site-row.selected .neo-chrome-check { opacity: 1; }
+    .neo-chrome-actions { display: flex; gap: 10px; margin-top: 18px; }
+    .neo-chrome-btn { flex: 1; padding: 10px; border-radius: 10px; font-size: 13px; font-weight: 600; cursor: pointer; transition: 0.15s; border: none; font-family: inherit; }
+    .neo-chrome-btn-primary { background: linear-gradient(135deg, #0a7df0, #00bcd4); color: #fff; }
+    .neo-chrome-btn-primary:hover { background: linear-gradient(135deg, #1a8df0, #00cdd4); transform: translateY(-1px); }
+    .neo-chrome-btn-primary:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+    .neo-chrome-btn-secondary { background: rgba(255,255,255,0.06); color: rgba(255,255,255,0.6); border: 1px solid rgba(255,255,255,0.1); }
+    .neo-chrome-btn-secondary:hover { background: rgba(255,255,255,0.1); color: rgba(255,255,255,0.85); }
+    .neo-chrome-spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid rgba(255,255,255,0.2); border-top-color: #00fff9; border-radius: 50%; animation: spin 0.8s linear infinite; vertical-align: middle; margin-right: 6px; }
+    .neo-chrome-status { font-size: 11px; color: rgba(255,255,255,0.4); margin-top: 10px; min-height: 16px; }
+    .neo-chrome-status.ok { color: #00ff64; }
+    .neo-chrome-status.err { color: #ff4444; }
+    @keyframes spin { to { transform: rotate(360deg); } }
     .neo-suggest-item-user { font-size: 10px; color: rgba(255,255,255,0.35); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .neo-suggest-actions { display: flex; gap: 8px; justify-content: flex-end; }
     .neo-suggest-actions button {
@@ -7969,6 +8022,29 @@
       transition: 0.2s;
     }
     .editor-btn:hover { background: rgba(0,200,255,0.15); border-color: rgba(0,200,255,0.4); }
+
+    /* Editor welcome popup */
+    .editor-welcome-popup {
+      position: absolute; top: 58px; left: 50%; transform: translateX(-50%);
+      background: rgba(12,15,30,0.97); backdrop-filter: blur(16px);
+      border: 1px solid rgba(0,255,249,0.2);
+      border-radius: 12px; padding: 16px 20px; width: 320px; max-width: 90%;
+      box-shadow: 0 12px 40px rgba(0,0,0,0.5), 0 0 20px rgba(0,255,249,0.05);
+      z-index: 10; text-align: center;
+    }
+    .editor-welcome-popup.hidden { display: none; }
+    .editor-welcome-icon { font-size: 32px; margin-bottom: 6px; }
+    .editor-welcome-title { font-size: 14px; font-weight: 700; color: #00fff9; margin-bottom: 6px; }
+    .editor-welcome-body { font-size: 11px; color: rgba(255,255,255,0.6); line-height: 1.5; margin-bottom: 10px; }
+    .editor-welcome-body b { color: rgba(255,255,255,0.85); }
+    .editor-welcome-btn {
+      background: linear-gradient(135deg, #0a7df0, #00bcd4);
+      border: none; color: #fff; padding: 6px 18px; border-radius: 8px;
+      font-size: 11px; font-weight: 600; cursor: pointer; font-family: inherit;
+      transition: 0.2s; box-shadow: 0 4px 12px rgba(0,255,249,0.15);
+    }
+    .editor-welcome-btn:hover { transform: translateY(-1px); box-shadow: 0 6px 16px rgba(0,255,249,0.25); }
+
     .editor-preview {
       margin-top: 6px;
       min-height: 60px;
@@ -10549,6 +10625,61 @@
       backdrop-filter: blur(4px) !important;
       box-shadow: 0 1px 4px rgba(0,0,0,0.2) !important;
     }
+
+    /* Tab Groups button */
+    .tab-group-btn {
+      width: 30px; height: 30px; min-width: 30px; margin-left: 4px; margin-right: 2px;
+      background: rgba(0,255,249,0.06); border: 1px solid rgba(0,255,249,0.15);
+      color: #00fff9; border-radius: 5px; cursor: pointer; font-size: 13px;
+      display: flex; align-items: center; justify-content: center; transition: 0.15s;
+    }
+    .tab-group-btn:hover { background: rgba(0,255,249,0.15); border-color: rgba(0,255,249,0.3); }
+    .tab-group-btn.active { background: rgba(0,255,249,0.2); border-color: #00fff9; }
+
+    /* Tab Groups Popup */
+    .tg-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.4); z-index: 9998; display: none; }
+    .tg-overlay.hidden { display: none; }
+    .tg-overlay:not(.hidden) { display: block; }
+    .tab-groups-popup {
+      position: fixed; top: 60px; right: 12px; width: 340px; max-width: calc(100vw - 24px); max-height: calc(100vh - 80px); overflow-y: auto;
+      background: rgba(12,15,30,0.98); backdrop-filter: blur(20px);
+      border: 1px solid rgba(0,255,249,0.2); border-radius: 12px;
+      box-shadow: 0 16px 60px rgba(0,0,0,0.6), 0 0 30px rgba(0,255,249,0.05);
+      z-index: 9999; padding: 0; font-size: 12px;
+    }
+    .tab-groups-popup.hidden { display: none; }
+    .tg-header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 12px 14px; border-bottom: 1px solid rgba(255,255,255,0.06);
+    }
+    .tg-categories { padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+    .tg-category {
+      background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06);
+      border-radius: 8px; padding: 8px 10px; transition: 0.15s;
+    }
+    .tg-category:hover { background: rgba(255,255,255,0.06); }
+    .tg-cat-header {
+      display: flex; align-items: center; gap: 6px; margin-bottom: 4px;
+    }
+    .tg-cat-icon { font-size: 14px; }
+    .tg-cat-name { font-size: 11px; font-weight: 600; color: rgba(255,255,255,0.8); }
+    .tg-cat-count { font-size: 10px; color: rgba(255,255,255,0.3); background: rgba(255,255,255,0.06); padding: 1px 6px; border-radius: 8px; margin-left: auto; }
+    .tg-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+    .tg-tab-chip {
+      background: rgba(0,255,249,0.06); border: 1px solid rgba(0,255,249,0.1);
+      color: rgba(255,255,255,0.7); padding: 3px 8px; border-radius: 5px;
+      font-size: 10px; cursor: pointer; transition: 0.15s; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .tg-tab-chip:hover { background: rgba(0,255,249,0.15); color: #fff; border-color: rgba(0,255,249,0.3); }
+    .tg-tab-chip.restored { opacity: 0.4; text-decoration: line-through; }
+    .tg-empty { text-align: center; padding: 20px; color: rgba(255,255,255,0.25); font-size: 11px; }
+    .tg-actions { display: flex; gap: 8px; padding: 10px 14px; border-top: 1px solid rgba(255,255,255,0.06); }
+    .tg-btn { flex: 1; padding: 7px; border-radius: 7px; font-size: 11px; font-weight: 600; cursor: pointer; font-family: inherit; transition: 0.15s; border: none; }
+    .tg-btn-restore { background: linear-gradient(135deg, #0a7df0, #00bcd4); color: #fff; }
+    .tg-btn-restore:hover { filter: brightness(1.1); }
+    .tg-btn-restore:disabled { opacity: 0.4; cursor: not-allowed; }
+    .tg-btn-clear { background: rgba(255,68,68,0.08); color: #ff4444; border: 1px solid rgba(255,68,68,0.15); }
+    .tg-btn-clear:hover { background: rgba(255,68,68,0.15); }
     .tab-bar .tab .tab-close:hover {
       background: rgba(255,0,0,0.15) !important;
       border-color: rgba(255,0,0,0.2) !important;
@@ -11931,6 +12062,7 @@
       </div>
       <div class="titlebar-spacer" style="display:flex;align-items:center;gap:10px;">
         <span class="brand">NEXORA</span>
+        <span id="nxVersionChip" style="display:none;font-size:10px;font-weight:700;letter-spacing:0.3px;padding:3px 8px;border-radius:99px;border:1px solid rgba(255,255,255,0.45);background:rgba(255,255,255,0.16);color:#fff;white-space:nowrap;user-select:none;cursor:default;" title="NEXORA version">v1.0.10</span>
         <div style="position:relative;">
           <button class="workspace-btn" id="workspaceBtn">&#x26A1; Workspace &#x25BE;</button>
           <div class="workspace-panel" id="workspacePanel"></div>
@@ -12035,7 +12167,22 @@
       </button>
     </div>
     <button class="new-tab-btn" id="newTabBtn" title="New tab">+</button>
+    <button class="tab-group-btn" id="tabGroupBtn" title="Tab Groups - auto-sort & save tabs">&#x1f4da;</button>
   </div>
+
+  <!-- Tab Groups Popup -->
+  <div id="tabGroupsPopup" class="tab-groups-popup hidden">
+    <div class="tg-header">
+      <div style="font-size:13px;font-weight:700;color:#00fff9;">&#x1f4da; Tab Groups</div>
+      <button id="tgCloseBtn" style="background:none;border:none;color:rgba(255,255,255,0.4);cursor:pointer;font-size:18px;padding:0 4px;">&times;</button>
+    </div>
+    <div class="tg-categories" id="tgCategories"></div>
+    <div class="tg-actions">
+      <button id="tgRestoreAllBtn" class="tg-btn tg-btn-restore">&#x1f504; Restore All</button>
+      <button id="tgClearBtn" class="tg-btn tg-btn-clear">Clear All</button>
+    </div>
+  </div>
+  <div id="tgOverlay" class="tg-overlay hidden"></div>
 
   <div class="loading-bar"><div class="fill" id="loadingFill"></div></div>
 
@@ -14026,6 +14173,18 @@
         <!-- ===== EDITOR PANEL ===== -->
         <div id="editorPanel" class="mode-panel hidden">
           <div class="mode-panel-header">&#x1f3ac; Editor</div>
+          <!-- Welcome popup for first-time editor users -->
+          <div id="editorWelcomePopup" class="editor-welcome-popup hidden">
+            <div class="editor-welcome-icon">&#x1f4ed;</div>
+            <div class="editor-welcome-title">Welcome to the Editor!</div>
+            <div class="editor-welcome-body">
+              This editor is great for <b>basic edits</b> and <b>picture edits</b> &#x2764;&#xfe0f;
+              &mdash; quick resize, crop, filters, rotation and more.
+              It&#39;s <b>not meant for professional-grade editing</b>, but perfect for
+              fast touch-ups right in your browser &#x1f60a;
+            </div>
+            <button id="editorWelcomeGotit" class="editor-welcome-btn">Got it! &#x1f44d;</button>
+          </div>
           <div class="editor-tabs">
             <button type="button" class="editor-tab active" data-etab="image">&#x1f5bc; Image</button>
             <button type="button" class="editor-tab" data-etab="video">&#x1f3ac; Video</button>
@@ -24299,9 +24458,51 @@
     window.addEventListener('blur', _toolPrevHide);
   })();
 
-  // ===== UPDATE BANNER (new NEXORA release on GitHub, Chrome-style) =====
+  // ===== VERSION CHIP (always shows which build this is) =====
+  (function _nxVersionChip() {
+    var chip = document.getElementById('nxVersionChip');
+    if (!chip || !window.electronAPI || !window.electronAPI.appInfo) return;
+    var build = '';
+    var latestSeen = '';
+    function paint() {
+      if (!build) return;
+      chip.style.display = '';
+      if (latestSeen && latestSeen !== build) {
+        chip.textContent = 'v' + build + ' \u2192 v' + latestSeen;
+        chip.title = 'NEXORA v' + latestSeen + ' is available \u2014 use the update banner';
+        chip.style.borderColor = 'rgba(255,196,0,0.45)';
+        chip.style.background = 'rgba(255,196,0,0.12)';
+        chip.style.color = '#ffc400';
+      } else {
+        chip.textContent = 'v' + build + ' \u00b7 Latest';
+        chip.title = 'You are on the latest NEXORA version (v' + build + ')';
+        // White on a brighter pill so the version is clearly readable on the
+        // dark title bar (the old cyan-on-dark pill was almost invisible).
+        chip.style.borderColor = 'rgba(255,255,255,0.45)';
+        chip.style.background = 'rgba(255,255,255,0.16)';
+        chip.style.color = '#ffffff';
+      }
+    }
+    try {
+      window.electronAPI.appInfo().then(function(i) {
+        if (!i || !i.version) return;
+        build = String(i.version);
+        if (i.latest) latestSeen = String(i.latest);
+        paint();
+      }).catch(function() {});
+    } catch(e) {}
+    if (window.electronAPI.onUpdateAvailable) {
+      window.electronAPI.onUpdateAvailable(function(info) {
+        if (!info || !info.version) return;
+        latestSeen = String(info.version);
+        paint();
+      });
+    }
+  })();
+
+  // ===== UPDATE BANNER (new release published on the website) =====
   if (window.electronAPI && window.electronAPI.onUpdateAvailable) {
-    window.electronAPI.onUpdateAvailable(function(info) {
+    var _nxUpdateHandler = function(info) {
       try {
         if (!info || !info.version) return;
         if (document.getElementById('nxUpdateBanner')) return;
@@ -24334,7 +24535,20 @@
         dl.addEventListener('click', function() {
           if (dlState === 'ready' && readyInfo) {
             setDlText('Restarting...', true);
-            try { if (window.electronAPI.updateRestartApply) window.electronAPI.updateRestartApply(readyInfo); } catch(e) {}
+            // Never leave the user parked on "Restarting...": if the app cannot
+            // restart itself (or is still here after 12s) tell them what to do.
+            var restartFailed = function() {
+              if (!document.getElementById('nxUpdateBanner')) return;
+              dlState = 'ready';
+              setDlText('Restart to update', false);
+              d.textContent = 'NEXORA could not restart by itself. Close NEXORA fully and open it again to finish installing.';
+            };
+            setTimeout(restartFailed, 12000);
+            try {
+              if (window.electronAPI.updateRestartApply) {
+                window.electronAPI.updateRestartApply(readyInfo).then(function(r) { if (!r || !r.ok) restartFailed(); }).catch(restartFailed);
+              } else { restartFailed(); }
+            } catch(e) { restartFailed(); }
             return;
           }
           if (dlState !== 'idle') return;
@@ -24343,7 +24557,7 @@
           var done = function(res) {
             if (res && res.ok) {
               dlState = 'ready';
-              readyInfo = { ps: res.ps };
+              readyInfo = { ps: res.ps, version: res.version || info.version };
               setDlText('Restart to update', false);
               d.textContent = 'NEXORA v' + info.version + ' downloaded. Restart to finish installing \u2014 your tabs and data stay safe.';
             } else if (res && res.error === 'dev-mode') {
@@ -24357,7 +24571,7 @@
             }
           };
           try {
-            if (window.electronAPI.updateDownloadInstall) window.electronAPI.updateDownloadInstall().then(done).catch(function() { done(null); });
+            if (window.electronAPI.updateDownloadInstall) window.electronAPI.updateDownloadInstall({ zip: (info && info.zip) || '', version: info.version }).then(done).catch(function() { done(null); });
             else done(null);
           } catch(e) { done(null); }
         });
@@ -24372,7 +24586,26 @@
         b.appendChild(t); b.appendChild(d); b.appendChild(row);
         document.body.appendChild(b);
       } catch(e) {}
-    });
+    };
+    window.electronAPI.onUpdateAvailable(_nxUpdateHandler);
+    // Show it on EVERY launch: re-ask until the check answers, so a slow
+    // startup can never swallow the prompt.
+    try {
+      if (window.electronAPI.updateStatus) {
+        var _nxPoll = function(attempt) {
+          var again = function() {
+            if (attempt < 5) setTimeout(function() { _nxPoll(attempt + 1); }, 4000);
+          };
+          try {
+            window.electronAPI.updateStatus().then(function(i) {
+              if (i && i.version) { _nxUpdateHandler(i); return; }
+              again();
+            }).catch(again);
+          } catch(e) { again(); }
+        };
+        setTimeout(function() { _nxPoll(0); }, 3000);
+      }
+    } catch(e) {}
   }
 
   function applyUiLayout(mode) {
@@ -24621,6 +24854,213 @@
     showStart();
     renderTabs();
   });
+
+  // ===== TAB GROUPS =====
+  var tabGroupBtn = document.getElementById('tabGroupBtn');
+  var tabGroupsPopup = document.getElementById('tabGroupsPopup');
+  var tgOverlay = document.getElementById('tgOverlay');
+  var tgCategories = document.getElementById('tgCategories');
+  var tgRestoreAllBtn = document.getElementById('tgRestoreAllBtn');
+  var tgClearBtn = document.getElementById('tgClearBtn');
+  var tgCloseBtn = document.getElementById('tgCloseBtn');
+  var _tgGroups = []; // Array of { category, icon, name, tabs: [{url, title}] }
+  var _tgClosedTabs = []; // Tabs saved from closing (for restore)
+
+  // Categorize a URL into a group
+  function _categorizeUrl(url) {
+    if (!url) return { category: 'other', icon: '?\ufe0f', name: 'Other' };
+    try {
+      var u = new URL(url);
+      var host = u.hostname.replace(/^www\./, '').toLowerCase();
+      var path = u.pathname.toLowerCase();
+      // Shopping
+      if (/amazon|\.flipkart|ebay|shop|store|buy|cart|checkout|pay|bookmyshow|myntra|ajio|etsy|aliexpress|shopify|zalando|wegmans|target|walmart|kroger|costco/i.test(host)) {
+        return { category: 'shopping', icon: '\u{1f6cd}', name: 'Shopping' };
+      }
+      // Social / Chat / Messaging
+      if (/facebook|instagram|twitter|x\.com|linkedin|snapchat|tiktok|pinterest|reddit|discord|whatsapp|telegram|com|chat| Messenger|skype|wechat|line|signal/i.test(host)) {
+        return { category: 'social', icon: '\u{1f4f7}', name: 'Social & Chat' };
+      }
+      if (/gmail|yahoo\.com|outlook|\.mail|hotmail|aol|yandex|protonmail/i.test(host)) {
+        return { category: 'email', icon: '\u{1f4e7}', name: 'Email' };
+      }
+      // Video / Streaming
+      if (/youtube|netflix|primevideo|hulu|hbo|disneyplus|max\.com|spotify|soundcloud|twitch|vine|vimeo|dailymotion|hotstar|peacock/i.test(host)) {
+        return { category: 'video', icon: '\u{1f3ac}', name: 'Video & Music' };
+      }
+      // News / Blog / Reading
+      if (/news|bbc|cnn|reuters|apnews|npr|washingtonpost|nytimes|theguardian| Forbes|bloomberg|hackernews|techcrunch|arstechnica|medium|wikipedia|quora|reddit/i.test(host)) {
+        return { category: 'news', icon: '\u{1f4f0}', name: 'News & Reading' };
+      }
+      // Search / Tools
+      if (/google|bing|yahoo|search|duckduckgo|brave\.com|baidu|naver|daum|yandex/i.test(host)) {
+        return { category: 'search', icon: '\u{1f50d}', name: 'Search' };
+      }
+      // Developer / Tech
+      if (/github|gitlab|stackoverflow|dev\.to|chat\.google\.com|console\.|dashboard|\.dev|firebase|vercel|netlify|aws|\.cloud|cloudflare|docker|jira|notion|figma|figma\.com/i.test(host)) {
+        return { category: 'dev', icon: '\u2699\ufe0f', name: 'Work & Dev' };
+      }
+      // Productivity / Storage
+      if (/drive|docs|slides|sheets|calendar|keep|notion|dropbox|onedrive|box\.com|evernote|signal|whatsapp|io|figma|trello|asana|clickup|jira|airtable|typeform/i.test(host)) {
+        return { category: 'work', icon: '\u{1f4cb}', name: 'Productivity' };
+      }
+      // Education
+      if (/coursera|udemy|skillshare|khan|brilliant|chegg|course|learn|study|classroom|duolingo|byjus|byju|unacademy/i.test(host)) {
+        return { category: 'learn', icon: '\u{1f393}', name: 'Learning' };
+      }
+      // Finance
+      if (/paypal|wallet|banking|chase|bofa|wellsfargo|citi|hdfc|icici| SBI |paytm|phonepe|razorpay|stock|finance|trading|invest|coinbase|crypto|binance|coinmarketcap/i.test(host)) {
+        return { category: 'finance', icon: '\u{1f4b0}', name: 'Finance' };
+      }
+    } catch(e) {}
+    return { category: 'other', icon: '?\ufe0f', name: 'Other' };
+  }
+
+  function _buildGroups() {
+    _tgGroups = [];
+    var cats = {};
+    for (var i = 0; i < state.tabs.length; i++) {
+      var tab = state.tabs[i];
+      if (!tab || !tab.url) continue;
+      var cat = _categorizeUrl(tab.url);
+      if (!cats[cat.category]) {
+        cats[cat.category] = { category: cat.category, icon: cat.icon, name: cat.name, tabs: [] };
+        _tgGroups.push(cats[cat.category]);
+      }
+      cats[cat.category].tabs.push({ url: tab.url, title: tab.title || tab.url });
+    }
+    // Sort categories by tab count descending
+    _tgGroups.sort(function(a, b) { return b.tabs.length - a.tabs.length; });
+  }
+
+  function _renderGroups() {
+    _buildGroups();
+    if (!_tgGroups.length) {
+      tgCategories.innerHTML = '<div class="tg-empty">No tabs to group. Open some websites first!</div>';
+      tgRestoreAllBtn.disabled = true;
+      return;
+    }
+    tgRestoreAllBtn.disabled = false;
+    var html = '';
+    for (var i = 0; i < _tgGroups.length; i++) {
+      var g = _tgGroups[i];
+      var chips = '';
+      for (var j = 0; j < g.tabs.length; j++) {
+        var t = g.tabs[j];
+        var shortTitle = t.title.length > 30 ? t.title.slice(0, 28) + '...' : t.title;
+        chips += '<div class="tg-tab-chip" data-url="' + t.url.replace(/"/g, '&quot;') + '" title="' + t.title.replace(/"/g, '&quot;') + '">' + shortTitle + '</div>';
+      }
+      html += '<div class="tg-category">'
+        + '<div class="tg-cat-header">'
+        + '<span class="tg-cat-icon">' + g.icon + '</span>'
+        + '<span class="tg-cat-name">' + g.name + '</span>'
+        + '<span class="tg-cat-count">' + g.tabs.length + '</span>'
+        + '</div>'
+        + '<div class="tg-tabs">' + chips + '</div>'
+        + '</div>';
+    }
+    tgCategories.innerHTML = html;
+    // Click on a tab chip -> open it and close popup
+    tgCategories.querySelectorAll('.tg-tab-chip').forEach(function(chip) {
+      chip.addEventListener('click', function() {
+        var url = this.getAttribute('data-url');
+        // Open in new tab
+        if (typeof addTab === 'function') {
+          addTab(url, '');
+        }
+        // Mark as restored (strikethrough)
+        this.classList.add('restored');
+        // Don't close popup - user might open more
+      });
+    });
+  }
+
+  function showTabGroupsPanel() {
+    _buildGroups();
+    _renderGroups();
+    tabGroupsPopup.classList.remove('hidden');
+    tgOverlay.classList.remove('hidden');
+    if (tabGroupBtn) tabGroupBtn.classList.add('active');
+  }
+
+  function closeTabGroupsPanel() {
+    tabGroupsPopup.classList.add('hidden');
+    tgOverlay.classList.add('hidden');
+    if (tabGroupBtn) tabGroupBtn.classList.remove('active');
+  }
+
+  // Tab group button toggle
+  if (tabGroupBtn) {
+    tabGroupBtn.addEventListener('click', function(e) {
+      e.stopPropagation();
+      if (tabGroupsPopup.classList.contains('hidden')) {
+        showTabGroupsPanel();
+      } else {
+        closeTabGroupsPanel();
+      }
+    });
+  }
+
+  // Close popups when clicking overlay or outside
+  function _closeTgPopups() { closeTabGroupsPanel(); }
+  if (tgOverlay) tgOverlay.addEventListener('click', _closeTgPopups);
+  if (tgCloseBtn) tgCloseBtn.addEventListener('click', _closeTgPopups);
+  document.addEventListener('click', function(e) {
+    if (tabGroupsPopup && !tabGroupsPopup.classList.contains('hidden')) {
+      if (!tabGroupsPopup.contains(e.target) && e.target !== tabGroupBtn && !tabGroupBtn?.contains(e.target)) {
+        closeTabGroupsPanel();
+      }
+    }
+  });
+
+  // Restore all tabs from groups
+  if (tgRestoreAllBtn) {
+    tgRestoreAllBtn.addEventListener('click', function() {
+      var restored = 0;
+      for (var i = 0; i < _tgGroups.length; i++) {
+        var g = _tgGroups[i];
+        for (var j = 0; j < g.tabs.length; j++) {
+          var chip = tgCategories.querySelector('.tg-tab-chip[data-url="' + g.tabs[j].url.replace(/"/g, '&quot;') + '"]');
+          if (chip && !chip.classList.contains('restored')) {
+            if (typeof addTab === 'function') addTab(g.tabs[j].url, '');
+            chip.classList.add('restored');
+            restored++;
+          }
+        }
+      }
+      // Auto-close the restored tabs from the group after a moment (they're now open)
+      setTimeout(closeTabGroupsPanel, 800);
+    });
+  }
+
+  // Clear all groups
+  if (tgClearBtn) {
+    tgClearBtn.addEventListener('click', function() {
+      _tgGroups = [];
+      _renderGroups();
+    });
+  }
+
+  // Auto-save tabs to groups when a tab is closed (if groups panel is open)
+  var _origCloseTabFn = closeTab;
+  closeTab = function(idx) {
+    var tab = (state.tabs[idx] || {});
+    // Save closed tab to recently-closed groups if it had a URL
+    if (tab.url && tabGroupBtn && tabGroupBtn.classList.contains('active')) {
+      var cat = _categorizeUrl(tab.url);
+      // Add to the groups popup's closed-tabs list (shown as "Recently Closed" category)
+      var existingCat = _tgGroups.find(function(g) { return g.category === cat.category; });
+      if (existingCat) {
+        existingCat.tabs.unshift({ url: tab.url, title: tab.title || tab.url });
+        if (existingCat.tabs.length > 15) existingCat.tabs.pop();
+      } else {
+        _tgGroups.unshift({ category: cat.category, icon: cat.icon, name: cat.name, tabs: [{ url: tab.url, title: tab.title || tab.url }] });
+      }
+      _renderGroups();
+    }
+    // Call original closeTab
+    _origCloseTabFn(idx);
+  };
 
   function addTab(url, title) {
     state.tabs.push({ url: url, title: title || url, search: null, messages: [], lastAccessed: Date.now(), sleeping: false, lazy: false });
@@ -33152,6 +33592,27 @@ visionStatus.textContent = dynamicStatuses[0];
   var editorParamRow = document.getElementById('editorParamRow');
   var editorCurrentImageData = null;
 
+  // Editor welcome popup (first-time users)
+  var editorWelcomePopup = document.getElementById('editorWelcomePopup');
+  var editorWelcomeGotit = document.getElementById('editorWelcomeGotit');
+  var _editorWelcomeShown = false;
+  function showEditorWelcome() {
+    if (_editorWelcomeShown || !editorWelcomePopup) return;
+    _editorWelcomeShown = true;
+    try { localStorage.setItem('neo_editor_welcome_shown', '1'); } catch(e) {}
+    editorWelcomePopup.classList.remove('hidden');
+  }
+  function hideEditorWelcome() {
+    if (!editorWelcomePopup) return;
+    editorWelcomePopup.classList.add('hidden');
+  }
+  // Check if welcome was already shown in a previous session
+  try { _editorWelcomeShown = localStorage.getItem('neo_editor_welcome_shown') === '1'; } catch(e) {}
+  // Wire the Got It button
+  if (editorWelcomeGotit) {
+    editorWelcomeGotit.addEventListener('click', function() { hideEditorWelcome(); });
+  }
+
   // Video editor
   var editorVideoInput = document.getElementById('editorVideoInput');
   var editorVideoUploadBtn = document.getElementById('editorVideoUploadBtn');
@@ -33167,8 +33628,26 @@ visionStatus.textContent = dynamicStatuses[0];
       tab.classList.add('active');
       document.querySelectorAll('.editor-tab-content').forEach(function(tc) { tc.classList.add('hidden'); });
       document.getElementById('editor' + tab.dataset.etab.charAt(0).toUpperCase() + tab.dataset.etab.slice(1) + 'Tab').classList.remove('hidden');
+      // Show welcome popup on first tab switch (editor just became active)
+      if (!_editorWelcomeShown) showEditorWelcome();
     });
   });
+
+  // Also show welcome when the editor panel is opened via sidebar button or chat command
+  var editorPanel = document.getElementById('editorPanel');
+  if (editorPanel) {
+    var _editorPanelObserver = new MutationObserver(function(mutations) {
+      for (var i = 0; i < mutations.length; i++) {
+        var m = mutations[i];
+        if (m.attributeName === 'class' && !editorPanel.classList.contains('hidden')) {
+          if (!_editorWelcomeShown) { showEditorWelcome(); }
+          _editorPanelObserver.disconnect();
+          break;
+        }
+      }
+    });
+    _editorPanelObserver.observe(editorPanel, { attributes: true, attributeFilter: ['class'] });
+  }
 
   // Show/hide param fields based on operation
   editorOpSelect.addEventListener('change', function() {
@@ -36894,6 +37373,32 @@ visionStatus.textContent = dynamicStatuses[0];
   var _edLoadTimer = null;
   var _edLoadRetryCount = 0;
 
+  // One-click "this is a basic editor" notice shown whenever the video editor
+  // opens, so nobody expects a professional NLE (trim/merge/crop/speed only).
+  function _edShowBasicNotice() {
+    try {
+      var host = document.getElementById('recEditor');
+      if (!host) return;
+      var old = document.getElementById('edBasicNotice');
+      if (old) old.remove();
+      var wrap = document.createElement('div');
+      wrap.id = 'edBasicNotice';
+      wrap.style.cssText = 'position:absolute;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(3,5,12,0.66);';
+      var card = document.createElement('div');
+      card.style.cssText = 'max-width:430px;margin:20px;background:#0b0e18;border:1px solid rgba(255,255,255,0.18);border-radius:16px;padding:22px 24px;box-shadow:0 24px 70px rgba(0,0,0,0.7);color:#fff;font-family:inherit;';
+      card.innerHTML = '<div style="font-size:11px;font-weight:700;letter-spacing:0.14em;text-transform:uppercase;color:#9aa4b2;margin-bottom:8px;">NEXORA Editor</div>'
+        + '<div style="font-size:19px;font-weight:800;margin-bottom:10px;">Basic video editor</div>'
+        + '<div style="font-size:13px;line-height:1.65;color:#c9d1dc;">This is <strong style="color:#fff;">not a professional editor</strong>. It is meant for basic edits only &mdash; trim, merge, crop, speed, text and export. For advanced editing, use a full editor like CapCut or Premiere.</div>'
+        + '<button id="edBasicNoticeOk" style="margin-top:18px;width:100%;padding:11px 16px;border-radius:10px;border:1px solid rgba(255,255,255,0.3);background:#fff;color:#0b0e18;font-size:13px;font-weight:700;font-family:inherit;cursor:pointer;">Got it</button>';
+      wrap.appendChild(card);
+      host.appendChild(wrap);
+      var close = function() { try { wrap.remove(); } catch(e) {} };
+      var btn = card.querySelector('#edBasicNoticeOk');
+      if (btn) btn.addEventListener('click', close);
+      wrap.addEventListener('click', function(e) { if (e.target === wrap) close(); });
+    } catch(e) {}
+  }
+
   function recOpenEditor(r) {
     if (!window.electronAPI || !window.electronAPI.recReadFile) { console.error('recOpenEditor: recReadFile not available'); return; }
     console.log('recOpenEditor: opening', r ? r.name : 'null');
@@ -36925,6 +37430,7 @@ visionStatus.textContent = dynamicStatuses[0];
     _edState.modified = false;
     _edState._loading = true;
     document.getElementById('recEditor').classList.add('visible');
+    _edShowBasicNotice();
     document.getElementById('edProjectName').value = r ? r.name.replace(/\.\w+$/, '') : 'Untitled';
     _edDisableBtn(document.getElementById('edSaveBtn'), true);
     _edUpdateClipDeleteBtn();
@@ -43532,6 +44038,263 @@ function _edStabilize() { _edSafe(function() {
     });
   }
   setTimeout(watchForLogin, 3000);
+
+  // ===== CHROME SIGN-IN SYNC POPUP =====
+  // Detects when user visits a site they're logged into in Google Chrome,
+  // and shows a popup offering to import those login cookies.
+  (function() {
+    var _chromeState = {
+      sites: [],
+      selectedHost: null,
+      checking: false,
+      popupShown: false,
+      lastCheckUrl: '',
+      dismissedHosts: {} // hosts user has dismissed for this session
+    };
+
+    function api() { return window.electronAPI; }
+
+    function showChromePopup(sites, host) {
+      // Remove any existing chrome popup first
+      var oldPopup = document.querySelector('.neo-chrome-popup');
+      var oldOverlay = document.querySelector('.neo-chrome-overlay');
+      if (oldPopup) oldPopup.remove();
+      if (oldOverlay) oldOverlay.remove();
+
+      _chromeState.sites = sites;
+      _chromeState.selectedHost = host;
+      _chromeState.popupShown = true;
+
+      var overlay = document.createElement('div');
+      overlay.className = 'neo-chrome-overlay visible';
+      document.body.appendChild(overlay);
+
+      var popup = document.createElement('div');
+      popup.className = 'neo-chrome-popup visible';
+
+      // Filter to sites relevant to the current hostname (or all if none specified)
+      var displaySites = sites;
+      if (host) {
+        var hostClean = host.replace(/^www\./, '');
+        displaySites = sites.filter(function(s) {
+          var sHost = s.host.replace(/^www\./, '');
+          return sHost === hostClean || hostClean.indexOf(sHost + '.') !== -1 || sHost.indexOf(hostClean + '.') !== -1;
+        });
+        if (displaySites.length === 0) displaySites = sites;
+      }
+      if (displaySites.length > 8) displaySites = displaySites.slice(0, 8);
+
+      var sitesHtml = '';
+      if (displaySites.length === 0) {
+        sitesHtml = '<div style="text-align:center;padding:12px 0;color:rgba(255,255,255,0.4);font-size:12px;">No matching sites found</div>';
+      } else {
+        displaySites.forEach(function(s) {
+          var isSelected = (_chromeState.selectedHost && s.host === _chromeState.selectedHost);
+          sitesHtml += '<div class="neo-chrome-site-row' + (isSelected ? ' selected' : '') + '" data-host="' + s.host.replace(/"/g, '&quot;') + '">'
+            + '<div class="neo-chrome-site-dot"></div>'
+            + '<div class="neo-chrome-site-name">' + s.host.replace(/^www\./, '').replace(/</g,'&lt;') + '</div>'
+            + '<div class="neo-chrome-site-count">' + s.cookieCount + ' cookie' + (s.cookieCount !== 1 ? 's' : '') + '</div>'
+            + '</div>';
+        });
+      }
+
+      popup.innerHTML = '<div class="neo-chrome-icon">&#x1f593;</div>'
+        + '<div class="neo-chrome-title">You have signed in with ' + (_chromeState.sites.length > 0 ? 'Google Chrome' : 'Chrome') + '</div>'
+        + '<div class="neo-chrome-sub">' + (host ? 'Continue your ' + host.replace(/^www\./, '') + ' login in this browser?' : 'You have active sign-in sessions in Google Chrome. Pick a site to continue here:') + '</div>'
+        + '<div class="neo-chrome-site-list">' + sitesHtml + '</div>'
+        + '<div class="neo-chrome-actions">'
+        +   '<button class="neo-chrome-btn neo-chrome-btn-secondary" id="chromeSkipBtn">Not now</button>'
+        +   '<button class="neo-chrome-btn neo-chrome-btn-primary" id="chromeImportBtn" disabled>Import login</button>'
+        + '</div>'
+        + '<div class="neo-chrome-status" id="chromeStatus"></div>';
+      document.body.appendChild(popup);
+
+      // Site row click — select/deselect
+      popup.querySelectorAll('.neo-chrome-site-row').forEach(function(row) {
+        row.addEventListener('click', function() {
+          var wasSelected = row.classList.contains('selected');
+          popup.querySelectorAll('.neo-chrome-site-row').forEach(function(r) { r.classList.remove('selected'); });
+          if (!wasSelected) {
+            row.classList.add('selected');
+            _chromeState.selectedHost = row.getAttribute('data-host');
+          } else {
+            _chromeState.selectedHost = null;
+          }
+          updateImportBtn(popup);
+        });
+      });
+
+      var importBtn = popup.querySelector('#chromeImportBtn');
+      var skipBtn = popup.querySelector('#chromeSkipBtn');
+      var statusEl = popup.querySelector('#chromeStatus');
+
+      function updateImportBtn(p) {
+        var btn = p.querySelector('#chromeImportBtn');
+        btn.disabled = !_chromeState.selectedHost;
+      }
+
+      skipBtn.addEventListener('click', function() {
+        dismissPopup();
+        if (_chromeState.selectedHost) {
+          _chromeState.dismissedHosts[_chromeState.selectedHost] = true;
+        }
+      });
+
+      importBtn.addEventListener('click', function() {
+        if (!importBtn.disabled) doImport(importBtn, statusEl, popup);
+      });
+
+      // Also allow Enter key on selected row
+      popup.addEventListener('keydown', function(e) {
+        if (e.key === 'Enter' && !importBtn.disabled) {
+          doImport(importBtn, statusEl, popup);
+        }
+        if (e.key === 'Escape') {
+          dismissPopup();
+        }
+      });
+
+      // Focus first row for keyboard nav
+      setTimeout(function() {
+        var firstRow = popup.querySelector('.neo-chrome-site-row');
+        if (firstRow) firstRow.focus && firstRow.focus();
+      }, 100);
+
+      function dismissPopup() {
+        var p = document.querySelector('.neo-chrome-popup');
+        var o = document.querySelector('.neo-chrome-overlay');
+        if (p) p.remove();
+        if (o) o.remove();
+        _chromeState.popupShown = false;
+      }
+
+      function setStatus(msg, type) {
+        if (!statusEl) return;
+        statusEl.textContent = msg;
+        statusEl.className = 'neo-chrome-status' + (type ? ' ' + type : '');
+      }
+
+      function doImport(btn, status, popup) {
+        var host = _chromeState.selectedHost;
+        if (!host) return;
+        btn.disabled = true;
+        btn.innerHTML = '<span class="neo-chrome-spinner"></span> Importing...';
+        setStatus('Reading cookies from Google Chrome...', '');
+        api().chromeImportCookies(host).then(function(res) {
+          if (res && res.ok) {
+            if (res.count > 0) {
+              setStatus('&#x2714; Imported ' + res.count + ' login cookie' + (res.count !== 1 ? 's' : '') + ' — reloading page...', 'ok');
+              // Reload the current page to pick up the new cookies
+              var wv = document.getElementById('siteWebview');
+              if (wv) {
+                try { wv.reload(); } catch(e) {}
+              }
+              setTimeout(dismissPopup, 1500);
+            } else {
+              setStatus('No login cookies found for this site in Chrome.', 'err');
+              btn.disabled = false;
+              btn.textContent = 'Import login';
+            }
+          } else {
+            var errMsg = (res && res.error) ? res.error : 'Import failed';
+            setStatus('&#x2716; ' + errMsg, 'err');
+            btn.disabled = false;
+            btn.textContent = 'Try again';
+          }
+        }).catch(function(e) {
+          setStatus('&#x2716; Error: ' + (e && e.message ? e.message : 'Unknown'), 'err');
+          btn.disabled = false;
+          btn.textContent = 'Try again';
+        });
+      }
+    }
+
+    function dismissChromePopup() {
+      var p = document.querySelector('.neo-chrome-popup');
+      var o = document.querySelector('.neo-chrome-overlay');
+      if (p) p.remove();
+      if (o) o.remove();
+      _chromeState.popupShown = false;
+    }
+
+    // Check Chrome for sites with logins when a page finishes loading
+    function checkChromeOnNavigate(url) {
+      if (!_chromeState || _chromeState.checking) return;
+      if (!_chromeState.popupShown) {
+        // Don't check if user already dismissed this host today
+        try {
+          var host = new URL(url).hostname.replace(/^www\./, '');
+          if (_chromeState.dismissedHosts && _chromeState.dismissedHosts[host]) return;
+        } catch(e) {}
+        _chromeState.checking = true;
+        api().chromeSitesCheck().then(function(res) {
+          _chromeState.checking = false;
+          if (!res || !res.ok) return; // Chrome not available or error
+          if (!res.sites || res.sites.length === 0) return; // No sites with logins
+          _chromeState.sites = res.sites;
+          // Show popup for the current site if it has Chrome logins, or top site
+          var host = '';
+          try { host = new URL(url).hostname.replace(/^www\./, ''); } catch(e) {}
+          var matching = res.sites.filter(function(s) {
+            var sHost = s.host.replace(/^www\./, '');
+            return sHost === host || host.indexOf(sHost + '.') !== -1;
+          });
+          if (matching.length > 0) {
+            _chromeState.selectedHost = matching[0].host;
+            showChromePopup(res.sites, host);
+          } else if (res.sites.length > 0 && host) {
+            // Show popup with all sites but highlight the current one
+            _chromeState.selectedHost = null;
+            showChromePopup(res.sites, host);
+          }
+        }).catch(function() { _chromeState.checking = false; });
+      }
+    }
+
+    // Hook into webview navigation events
+    try {
+      var wv = document.getElementById('siteWebview');
+      if (wv) {
+        wv.addEventListener('did-finish-load', function() {
+          try {
+            var url = wv.getURL ? wv.getURL() : '';
+            if (url && url.indexOf('chrome://') === -1 && url.indexOf('about:') === -1) {
+              checkChromeOnNavigate(url);
+            }
+          } catch(e) {}
+        });
+        wv.addEventListener('did-navigate', function(e) {
+          if (e && e.url) checkChromeOnNavigate(e.url);
+        });
+      }
+    } catch(e) {}
+
+    // Also check on startup if Chrome has any logins (for home screen)
+    setTimeout(function() {
+      if (!_chromeState.popupShown && !_chromeState.checking) {
+        api().chromeSitesCheck().then(function(res) {
+          if (res && res.ok && res.sites && res.sites.length > 0) {
+            _chromeState.sites = res.sites;
+            // Only show if user hasn't seen it recently (check localStorage)
+            try {
+              var lastSeen = localStorage.getItem('neo_chrome_sync_last');
+              var now = Date.now();
+              if (!lastSeen || (now - parseInt(lastSeen) > 3600000)) {
+                // Show with first site selected after a short delay so the page loads first
+                setTimeout(function() {
+                  if (!document.querySelector('.neo-chrome-popup')) {
+                    _chromeState.selectedHost = res.sites[0].host;
+                    showChromePopup(res.sites, null);
+                    try { localStorage.setItem('neo_chrome_sync_last', now.toString()); } catch(e) {}
+                  }
+                }, 3000);
+              }
+            } catch(e) {}
+          }
+        }).catch(function() {});
+      }
+    }, 5000);
+  })();
 
 })();
 </script>
