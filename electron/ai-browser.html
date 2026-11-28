@@ -10553,6 +10553,57 @@
       border-bottom-color: rgba(0,180,255,0.08) !important;
     }
 
+    /* Account Manager autofill prompt */
+    #acctPromptOverlay {
+      position: fixed; inset: 0; z-index: 100050; display: none;
+      align-items: center; justify-content: center;
+      background: rgba(0,0,0,0.45);
+      backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    }
+    #acctPromptOverlay.open { display: flex; }
+    #acctPromptCard {
+      width: 380px; max-width: 92vw;
+      background: rgba(10,14,28,0.95);
+      border: 1px solid rgba(0,180,255,0.14);
+      border-radius: 16px;
+      box-shadow: 0 30px 80px rgba(0,0,0,0.6), inset 0 0 0 1px rgba(255,255,255,0.02);
+      overflow: hidden;
+    }
+    #acctPromptHead {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 12px 16px; font-size: 13px; font-weight: 600; color: #00fff9;
+      border-bottom: 1px solid rgba(0,180,255,0.1);
+    }
+    #acctPromptHead button {
+      background: none; border: none; color: rgba(255,255,255,0.35);
+      font-size: 14px; cursor: pointer; padding: 2px 6px; border-radius: 6px; font-family: inherit;
+    }
+    #acctPromptHead button:hover { color: #fff; background: rgba(255,255,255,0.06); }
+    #acctPromptBody { padding: 16px; color: rgba(255,255,255,0.72); font-size: 12px; }
+    .acct-prompt-input {
+      width: 100%; box-sizing: border-box; margin-top: 10px;
+      background: rgba(255,255,255,0.04); border: 1px solid rgba(0,255,249,0.2);
+      border-radius: 8px; padding: 8px 12px; color: rgba(255,255,255,0.8);
+      font-size: 13px; font-family: inherit; outline: none;
+    }
+    .acct-prompt-row { display: flex; gap: 8px; margin-top: 14px; }
+    .acct-prompt-btn {
+      flex: 1; border-radius: 8px; padding: 8px; font-size: 12px;
+      font-family: inherit; cursor: pointer; font-weight: 600;
+    }
+    .acct-prompt-primary { background: rgba(0,255,249,0.1); border: 1px solid rgba(0,255,249,0.25); color: #00fff9; }
+    .acct-prompt-secondary { background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); color: rgba(255,255,255,0.45); }
+    .acct-prompt-err { color: #ff4444; font-size: 11px; margin-top: 8px; display: none; }
+    #acctToast {
+      position: fixed; left: 50%; bottom: 86px; z-index: 100060;
+      transform: translateX(-50%) translateY(10px); opacity: 0; pointer-events: none;
+      background: rgba(8,14,26,0.96); border: 1px solid rgba(0,255,249,0.2); color: #dff;
+      padding: 9px 18px; border-radius: 10px; font-size: 12px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+    #acctToast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
     /* Glass Titlebar */
     .titlebar {
       background: rgba(8,12,24,0.3) !important;
@@ -14558,6 +14609,18 @@
         </div>
       </div>
     </div>
+
+    <!-- ===== ACCOUNT MANAGER AUTOFILL PROMPT ===== -->
+    <div id="acctPromptOverlay">
+      <div id="acctPromptCard">
+        <div id="acctPromptHead">
+          <span>&#x1f512; <span id="acctPromptTitle">Account Manager</span></span>
+          <button id="acctPromptClose" title="Close"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18"/><path d="M6 6l12 12"/></svg></button>
+        </div>
+        <div id="acctPromptBody"></div>
+      </div>
+    </div>
+    <div id="acctToast"></div>
 
     <!-- ===== AI MEMORY PANEL ===== -->
     <div id="aiMemoryPanel" class="ai-memory-panel">
@@ -24203,6 +24266,9 @@
       var wv = (typeof siteWebview !== 'undefined') ? siteWebview : null;
       if (!tab || !tab.url || !/^https?:/i.test(tab.url) || !wv || !wv.isConnected || typeof wv.capturePage !== 'function') return;
       if (wv.style && wv.style.display === 'none') return;
+      // Never read back the page while it is still loading: the capturePage()
+      // readback competes with the network/parse work and makes loads feel slow.
+      try { if (wv.isLoading && wv.isLoading()) return; } catch (e) {}
       _vtabShotBusy = true;
       Promise.resolve(wv.capturePage()).then(function(nativeImg) {
         _vtabShotBusy = false;
@@ -24222,7 +24288,7 @@
         if (!state.tabs[+k]) delete _vtabShots[k];
       });
     } catch(e) {}
-  }, 4000);
+  }, 12000);
   function _vtabReducedMotion() {
     try { return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch(e) { return false; }
   }
@@ -26654,8 +26720,8 @@
   startFocusTimer();
 
   const AP_KNOWN_SITES = {
-    'youtube.com': { name: 'YouTube', icon: 'â–¶ï¸', desc: 'a video sharing platform', todo: 'Watch videos, search for content, subscribe to channels, create playlists, like and comment on videos', search: 'https://www.youtube.com/results?search_query={q}' },
-    'youtu.be': { name: 'YouTube', icon: 'â–¶ï¸', desc: 'a video sharing platform', todo: 'Watch videos, search for content, subscribe to channels, create playlists', search: 'https://www.youtube.com/results?search_query={q}' },
+    'youtube.com': { name: 'YouTube', icon: '▶️', desc: 'a video sharing platform', todo: 'Watch videos, search for content, subscribe to channels, create playlists, like and comment on videos', search: 'https://www.youtube.com/results?search_query={q}' },
+    'youtu.be': { name: 'YouTube', icon: '▶️', desc: 'a video sharing platform', todo: 'Watch videos, search for content, subscribe to channels, create playlists', search: 'https://www.youtube.com/results?search_query={q}' },
     'github.com': { name: 'GitHub', icon: '🐙', desc: 'a code hosting platform', todo: 'Browse repositories, view code, clone projects, open issues, submit pull requests, explore open-source projects', search: 'https://github.com/search?q={q}' },
     'google.com': { name: 'Google', icon: '🔍', desc: 'a search engine', todo: 'Search the web, find information, look up images, news, maps, and more', search: 'https://www.google.com/search?q={q}' },
     'chat.openai.com': { name: 'ChatGPT', icon: '💬', desc: 'an AI chat assistant', todo: 'Chat with AI, ask questions, get help with writing, coding, brainstorming, and more' },
@@ -26665,7 +26731,7 @@
     'twitter.com': { name: 'X (Twitter)', icon: '🐦', desc: 'a social media platform', todo: 'Read tweets, follow accounts, post your own tweets, reply and retweet', search: 'https://x.com/search?q={q}' },
     'amazon.com': { name: 'Amazon', icon: '📦', desc: 'an online shopping site', todo: 'Browse and search products, read reviews, compare prices, add to cart, place orders', search: 'https://www.amazon.com/s?k={q}' },
     'amazon.in': { name: 'Amazon', icon: '📦', desc: 'an online shopping site', todo: 'Browse and search products, read reviews, compare prices, add to cart, place orders', search: 'https://www.amazon.in/s?k={q}' },
-    'wikipedia.org': { name: 'Wikipedia', icon: 'ðŸ“–', desc: 'an online encyclopedia', todo: 'Read articles on any topic, search for information, browse categories, view references', search: 'https://en.wikipedia.org/w/index.php?search={q}' },
+    'wikipedia.org': { name: 'Wikipedia', icon: '📖', desc: 'an online encyclopedia', todo: 'Read articles on any topic, search for information, browse categories, view references', search: 'https://en.wikipedia.org/w/index.php?search={q}' },
     'stackoverflow.com': { name: 'Stack Overflow', icon: '📚', desc: 'a Q&A site for developers', todo: 'Ask programming questions, find answers to coding problems, browse tags, vote on answers', search: 'https://stackoverflow.com/search?q={q}' },
     'figma.com': { name: 'Figma', icon: '🎨', desc: 'a design tool', todo: 'Create and edit UI/UX designs, collaborate with team members, prototype interfaces' },
     'netflix.com': { name: 'Netflix', icon: '🎬', desc: 'a streaming service', todo: 'Browse movies and TV shows, search for content, add to My List, watch trailers', search: 'https://www.netflix.com/search?q={q}' },
@@ -26674,7 +26740,7 @@
     'instagram.com': { name: 'Instagram', icon: '📸', desc: 'a photo sharing platform', todo: 'View photos and stories, follow accounts, like and comment on posts, send messages' },
     'facebook.com': { name: 'Facebook', icon: '👍', desc: 'a social networking site', todo: 'Connect with friends, view your feed, share posts, join groups, check notifications' },
     'whatsapp.com': { name: 'WhatsApp', icon: '💬', desc: 'a messaging platform', todo: 'Send messages and make calls, create group chats, share media and documents' },
-    'maps.google.com': { name: 'Google Maps', icon: 'ðŸ—ºï¸', desc: 'a mapping service', todo: 'Find directions, explore places, check traffic, view street view, find nearby businesses', search: 'https://www.google.com/maps/search/{q}' },
+    'maps.google.com': { name: 'Google Maps', icon: '🗺️', desc: 'a mapping service', todo: 'Find directions, explore places, check traffic, view street view, find nearby businesses', search: 'https://www.google.com/maps/search/{q}' },
     'drive.google.com': { name: 'Google Drive', icon: '📁', desc: 'a cloud storage service', todo: 'Store and organize files, create documents, share files with others, collaborate in real-time' },
     'mail.google.com': { name: 'Gmail', icon: '📧', desc: 'an email service', todo: 'Read and send emails, organize your inbox, search messages, manage contacts' },
     'twitch.tv': { name: 'Twitch', icon: '📺', desc: 'a live streaming platform', todo: 'Watch live streams, follow your favorite streamers, chat with the community', search: 'https://www.twitch.tv/search?term={q}' },
@@ -35931,6 +35997,7 @@ visionStatus.textContent = dynamicStatuses[0];
     if (!confirm('Delete this account?')) return;
     var data = acctGetVault();
     data.splice(idx, 1);
+    if (typeof _acctReindexHosts === 'function') _acctReindexHosts();
     acctSaveVault(data, _acctPassword);
     acctRenderList();
   }
@@ -35951,7 +36018,9 @@ visionStatus.textContent = dynamicStatuses[0];
     var password = document.getElementById('acctPassInput').value;
     if (!email || !password) { alert('Email and Password are required.'); return; }
     var data = acctGetVault();
-    data.push({ id: Date.now(), name: name || email.split('@')[0], email: email, password: password, createdAt: Date.now() });
+    var host = /^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}$/i.test(name) ? name.toLowerCase().replace(/^www\./, '') : '';
+    data.push({ id: Date.now(), name: name || email.split('@')[0], host: host, email: email, password: password, createdAt: Date.now() });
+    if (host) _acctRememberHost(host);
     acctSaveVault(data, _acctPassword);
     acctShowVault();
   }
@@ -35987,6 +36056,403 @@ visionStatus.textContent = dynamicStatuses[0];
     acctStopTimeInterval();
     if (typeof _acctSec !== 'undefined' && _acctSec._trackActivity) _acctSec._trackActivity();
   }
+
+  // ===== ACCOUNT MANAGER AUTOFILL =====
+  // Saves logins typed on websites into the encrypted Account Manager vault and
+  // offers a password-protected sign-in on sites that already have an account.
+  var ACCT_HOSTS_KEY = 'neo_acct_hosts';
+  var _acctOfferedSites = {};
+  var _acctOfferedCapture = {};
+  var _acctPendingFill = {};
+
+  function _acctHostOf(url) {
+    try { return new URL(String(url)).hostname.toLowerCase().replace(/^www\./, ''); }
+    catch (e) { return ''; }
+  }
+
+  function _acctSameSite(a, b) {
+    a = String(a || '').toLowerCase().replace(/^www\./, '');
+    b = String(b || '').toLowerCase().replace(/^www\./, '');
+    if (!a || !b) return false;
+    if (a === b) return true;
+    return a.slice(-(b.length + 1)) === '.' + b || b.slice(-(a.length + 1)) === '.' + a;
+  }
+
+  function _acctGetHosts() {
+    try { var arr = JSON.parse(localStorage.getItem(ACCT_HOSTS_KEY) || '[]'); return Array.isArray(arr) ? arr : []; }
+    catch (e) { return []; }
+  }
+
+  function _acctRememberHost(host) {
+    if (!host) return;
+    try {
+      var hosts = _acctGetHosts();
+      if (!hosts.some(function (h) { return _acctSameSite(h, host); })) {
+        hosts.push(host);
+        localStorage.setItem(ACCT_HOSTS_KEY, JSON.stringify(hosts));
+      }
+    } catch (e) {}
+  }
+
+  function _acctReindexHosts() {
+    try {
+      var hosts = [];
+      acctGetVault().forEach(function (it) {
+        if (it && it.host) hosts.push(String(it.host).toLowerCase().replace(/^www\./, ''));
+      });
+      localStorage.setItem(ACCT_HOSTS_KEY, JSON.stringify(hosts));
+    } catch (e) {}
+  }
+
+  function _acctEntriesForHost(host) {
+    if (!host) return [];
+    return acctGetVault().filter(function (it) { return it && it.host && _acctSameSite(it.host, host); })
+      .sort(function (a, b) { return (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0); });
+  }
+
+  function _acctEsc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function _acctToast(msg) {
+    try {
+      var el = document.getElementById('acctToast');
+      if (!el) { el = document.createElement('div'); el.id = 'acctToast'; document.body.appendChild(el); }
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(_acctToast._t);
+      _acctToast._t = setTimeout(function () { el.classList.remove('show'); }, 2800);
+    } catch (e) {}
+  }
+
+  function _acctPromptOpen(title, html) {
+    var ov = document.getElementById('acctPromptOverlay');
+    if (!ov) return;
+    document.getElementById('acctPromptTitle').textContent = title;
+    document.getElementById('acctPromptBody').innerHTML = html;
+    ov.classList.add('open');
+  }
+
+  function _acctPromptClose() {
+    var ov = document.getElementById('acctPromptOverlay');
+    if (ov) ov.classList.remove('open');
+  }
+
+  function _acctPromptErr(msg) {
+    var e = document.getElementById('acctPromptError');
+    if (e) { e.textContent = msg; e.style.display = msg ? '' : 'none'; }
+  }
+
+  function _acctPassInputHTML() {
+    return '<input type="password" id="acctPromptPass" class="acct-prompt-input" placeholder="Account Manager password..." spellcheck="false" />'
+      + '<div id="acctPromptError" class="acct-prompt-err"></div>';
+  }
+
+  function _acctPromptRowHTML(okLabel) {
+    return '<div class="acct-prompt-row">'
+      + '<button id="acctPromptOk" class="acct-prompt-btn acct-prompt-primary">' + okLabel + '</button>'
+      + '<button id="acctPromptCancel" class="acct-prompt-btn acct-prompt-secondary">Cancel</button>'
+      + '</div>';
+  }
+
+  function _acctWirePrompt(okFn, cancelFn) {
+    var ok = document.getElementById('acctPromptOk');
+    var cancel = document.getElementById('acctPromptCancel');
+    var pass = document.getElementById('acctPromptPass');
+    if (ok) ok.addEventListener('click', function () { if (okFn) okFn(); });
+    if (cancel) cancel.addEventListener('click', function () { if (cancelFn) cancelFn(); });
+    if (pass) {
+      pass.focus();
+      pass.addEventListener('keydown', function (e) { if (e.key === 'Enter' && ok) ok.click(); });
+    }
+  }
+
+  function _acctTimeReached() {
+    var setH = parseInt(localStorage.getItem('neo_acct_time_hour'), 10);
+    var setM = parseInt(localStorage.getItem('neo_acct_time_min'), 10);
+    if (isNaN(setH) || isNaN(setM)) return null;
+    var now = new Date();
+    return {
+      key: 'time_unlocked_' + setH + setM,
+      label: ('0' + setH).slice(-2) + ':' + ('0' + setM).slice(-2),
+      reached: (now.getHours() * 60 + now.getMinutes()) >= (setH * 60 + setM)
+    };
+  }
+
+  function _acctSaveCaptured(host, user, pass) {
+    try {
+      if (!_acctPassword) return false;
+      var data = acctGetVault();
+      var idx = -1;
+      for (var i = 0; i < data.length; i++) {
+        var it = data[i] || {};
+        if (!_acctSameSite(it.host || '', host)) continue;
+        if ((it.email || '') === user) { idx = i; break; }
+        if (idx < 0) idx = i;
+      }
+      if (idx >= 0) {
+        data[idx].host = host;
+        if (user) data[idx].email = user;
+        data[idx].password = pass;
+        data[idx].updatedAt = Date.now();
+        if (!data[idx].name) data[idx].name = host;
+      } else {
+        data.push({ id: Date.now(), name: host, host: host, email: user, password: pass, createdAt: Date.now() });
+      }
+      acctSaveVault(data, _acctPassword);
+      _acctRememberHost(host);
+      var vault = document.getElementById('acctVault');
+      if (vault && vault.style.display !== 'none') acctRenderList();
+      return true;
+    } catch (e) { return false; }
+  }
+
+  function _acctOfferSignIn(wv, host) {
+    _acctPromptOpen('Account Manager',
+      '<div style="font-size:13px;line-height:1.6;color:rgba(255,255,255,0.78);">'
+      + 'You have a saved account for <b style="color:#00fff9;">' + _acctEsc(host) + '</b>.<br>Sign in to this website automatically?'
+      + '</div>'
+      + '<div class="acct-prompt-row">'
+      + '<button id="acctPromptOk" class="acct-prompt-btn acct-prompt-primary">Yes, sign in</button>'
+      + '<button id="acctPromptCancel" class="acct-prompt-btn acct-prompt-secondary">Not now</button>'
+      + '</div>');
+    _acctWirePrompt(function () { _acctAskUnlock(wv, host); }, _acctPromptClose);
+  }
+
+  function _acctAskUnlock(wv, host) {
+    if (_acctUnlocked && _acctPassword) { _acctAutofillForHost(wv, host); return; }
+    if (!acctHasPassword()) {
+      _acctPromptOpen('Set Account Manager password',
+        '<div style="font-size:12px;line-height:1.55;">Create a password to protect your saved logins.</div>'
+        + _acctPassInputHTML() + _acctPromptRowHTML('Save & sign in'));
+      _acctWirePrompt(function () {
+        var p = (document.getElementById('acctPromptPass') || {}).value || '';
+        if (p.length < 3) { _acctPromptErr('Password must be at least 3 characters.'); return; }
+        acctSetPassword(p); acctSetAuthMethod('password');
+        _acctPassword = p; _acctUnlocked = true;
+        _acctAutofillForHost(wv, host);
+      }, _acctPromptClose);
+      return;
+    }
+    if (acctGetAuthMethod() === 'time') {
+      var t = _acctTimeReached();
+      if (!t || !t.reached) {
+        _acctPromptOpen('Account Manager time locked',
+          '<div style="font-size:12px;line-height:1.55;">Auto sign-in unlocks at <b>' + (t ? t.label : '--:--') + '</b>.</div>'
+          + '<div class="acct-prompt-row"><button id="acctPromptCancel" class="acct-prompt-btn acct-prompt-secondary">Close</button></div>');
+        _acctWirePrompt(null, _acctPromptClose);
+        return;
+      }
+      _acctPassword = t.key; _acctUnlocked = true;
+      _acctAutofillForHost(wv, host);
+      return;
+    }
+    _acctPromptOpen('Account Manager locked',
+      '<div style="font-size:12px;line-height:1.55;">Enter your Account Manager password to sign in to <b style="color:#00fff9;">' + _acctEsc(host) + '</b>.</div>'
+      + _acctPassInputHTML() + _acctPromptRowHTML('Unlock & sign in'));
+    _acctWirePrompt(function () {
+      var p = (document.getElementById('acctPromptPass') || {}).value || '';
+      if (!p) return;
+      if (!acctCheckPassword(p)) {
+        _acctPromptErr('Wrong password. Try again.');
+        if (typeof _acctSec !== 'undefined' && _acctSec.onFailedAttempt) _acctSec.onFailedAttempt();
+        return;
+      }
+      if (typeof _acctSec !== 'undefined' && _acctSec.resetFailedAttempts) _acctSec.resetFailedAttempts();
+      _acctPassword = p; _acctUnlocked = true;
+      _acctAutofillForHost(wv, host);
+    }, _acctPromptClose);
+  }
+
+  function _acctAutofillForHost(wv, host) {
+    var entries = _acctEntriesForHost(host);
+    if (!entries.length) { _acctPromptClose(); _acctToast('No saved account for ' + host); return; }
+    _acctFill(wv, entries[0], host);
+  }
+
+  function _acctFill(wv, entry, host) {
+    Promise.resolve(safeExecJS(wv, _acctFillScript(entry.email || '', entry.password || ''), 4000)).then(function (res) {
+      _acctPromptClose();
+      var out = String(res || '');
+      if (out.indexOf('filled') === 0) {
+        delete _acctPendingFill[host];
+        _acctToast('Signed in to ' + host + ' from Account Manager');
+      } else if (out.indexOf('noform') === 0) {
+        _acctPendingFill[host] = { entry: entry, expires: Date.now() + 5 * 60 * 1000 };
+        _acctToast('Open the ' + host + ' sign-in page - the form will be filled automatically');
+      } else {
+        _acctToast('Could not sign in to ' + host + ' automatically');
+      }
+    }).catch(function () { _acctPromptClose(); });
+  }
+
+  function _acctAskSave(wv, host, user, pass) {
+    var who = user ? ' (' + _acctEsc(user) + ')' : '';
+    if (!acctHasPassword()) {
+      _acctPromptOpen('Save this login?',
+        '<div style="font-size:12px;line-height:1.55;">New login for <b style="color:#00fff9;">' + _acctEsc(host) + '</b>' + who + '.<br>Create an Account Manager password to store it.</div>'
+        + _acctPassInputHTML() + _acctPromptRowHTML('Save login'));
+      _acctWirePrompt(function () {
+        var p = (document.getElementById('acctPromptPass') || {}).value || '';
+        if (p.length < 3) { _acctPromptErr('Password must be at least 3 characters.'); return; }
+        acctSetPassword(p); acctSetAuthMethod('password');
+        _acctPassword = p; _acctUnlocked = true;
+        if (_acctSaveCaptured(host, user, pass)) _acctToast('Account saved for ' + host);
+        _acctPromptClose();
+      }, _acctPromptClose);
+      return;
+    }
+    if (acctGetAuthMethod() === 'time') {
+      var t = _acctTimeReached();
+      if (t && t.reached) {
+        _acctPassword = t.key; _acctUnlocked = true;
+        if (_acctSaveCaptured(host, user, pass)) _acctToast('Account saved for ' + host);
+        return;
+      }
+      _acctPromptOpen('Account Manager time locked',
+        '<div style="font-size:12px;line-height:1.55;">Saving this login unlocks at <b>' + (t ? t.label : '--:--') + '</b>.</div>'
+        + '<div class="acct-prompt-row"><button id="acctPromptCancel" class="acct-prompt-btn acct-prompt-secondary">Close</button></div>');
+      _acctWirePrompt(null, _acctPromptClose);
+      return;
+    }
+    _acctPromptOpen('Save this login?',
+      '<div style="font-size:12px;line-height:1.55;">New login for <b style="color:#00fff9;">' + _acctEsc(host) + '</b>' + who + '.<br>Unlock Account Manager to save it.</div>'
+      + _acctPassInputHTML() + _acctPromptRowHTML('Unlock & save'));
+    _acctWirePrompt(function () {
+      var p = (document.getElementById('acctPromptPass') || {}).value || '';
+      if (!p) return;
+      if (!acctCheckPassword(p)) {
+        _acctPromptErr('Wrong password. Try again.');
+        if (typeof _acctSec !== 'undefined' && _acctSec.onFailedAttempt) _acctSec.onFailedAttempt();
+        return;
+      }
+      if (typeof _acctSec !== 'undefined' && _acctSec.resetFailedAttempts) _acctSec.resetFailedAttempts();
+      _acctPassword = p; _acctUnlocked = true;
+      if (_acctSaveCaptured(host, user, pass)) _acctToast('Account saved for ' + host);
+      _acctPromptClose();
+    }, _acctPromptClose);
+  }
+
+  // Fills the visible sign-in form of the guest page and submits it.
+  function _acctFillScript(user, pass) {
+    var U = JSON.stringify(String(user || ''));
+    var P = JSON.stringify(String(pass || ''));
+    return '(function(){try{'
+      + 'var U=' + U + ',P=' + P + ';'
+      + 'function vis(el){try{var r=el.getBoundingClientRect();return r.width>0&&r.height>0;}catch(e){return true;}}'
+      + 'function setv(el,v){try{var d=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,"value").set;d.call(el,v);}catch(e){el.value=v;}el.dispatchEvent(new Event("input",{bubbles:true}));el.dispatchEvent(new Event("change",{bubbles:true}));}'
+      + 'var pws=Array.prototype.slice.call(document.querySelectorAll("input[type=password]")).filter(function(el){return el.value!==undefined&&vis(el);});'
+      + 'if(!pws.length)return "noform";'
+      + 'var pw=pws[0],form=pw.form,scope=form||document;'
+      + 'var cands=Array.prototype.slice.call(scope.querySelectorAll("input")).filter(function(el){if(el===pw||!vis(el))return false;var t=(el.type||"text").toLowerCase();return t==="text"||t==="email"||t==="tel";});'
+      + 'var uEl=null;'
+      + 'for(var i=cands.length-1;i>=0;i--){var el=cands[i];var sig=((el.name||"")+(el.id||"")+(el.getAttribute("autocomplete")||"")+(el.type||"")).toLowerCase();if(/user|email|login|identifier|phone/.test(sig)){uEl=el;break;}}'
+      + 'if(!uEl&&cands.length)uEl=cands[cands.length-1];'
+      + 'if(uEl&&U)setv(uEl,U);'
+      + 'setv(pw,P);'
+      + 'setTimeout(function(){try{var btn=null;if(form)btn=form.querySelector("button[type=submit],input[type=submit]");'
+      + 'if(!btn){var bs=Array.prototype.slice.call(document.querySelectorAll("button"));for(var j=0;j<bs.length;j++){var t=(bs[j].innerText||"").toLowerCase();if(/sign ?in|log ?in|continue|next|submit/.test(t)&&vis(bs[j])){btn=bs[j];break;}}}'
+      + 'if(btn){btn.click();}else if(form){if(form.requestSubmit)form.requestSubmit();else form.dispatchEvent(new Event("submit",{bubbles:true,cancelable:true}));}}catch(e){}},250);'
+      + 'return "filled";}catch(e){return "error";}})()';
+  }
+
+  // Watches a guest page for login submissions and reports them to the host.
+  function _acctCaptureScript() {
+    return '(function(){try{'
+      + 'if(window.__nxAcctHook)return "ok";window.__nxAcctHook=1;'
+      + 'var last="";'
+      + 'function vis(el){try{var r=el.getBoundingClientRect();return r.width>0&&r.height>0;}catch(e){return true;}}'
+      + 'function pws(){return Array.prototype.slice.call(document.querySelectorAll("input[type=password]")).filter(function(el){return el.value&&vis(el);});}'
+      + 'function userFor(pw){try{var scope=pw.form||document;var all=Array.prototype.slice.call(scope.querySelectorAll("input"));for(var i=all.length-1;i>=0;i--){var el=all[i];if(el===pw||!el.value||!vis(el))continue;var t=(el.type||"text").toLowerCase();if(t==="password"||t==="hidden"||t==="checkbox"||t==="radio"||t==="submit")continue;var sig=((el.name||"")+(el.id||"")+(el.getAttribute("autocomplete")||"")+t).toLowerCase();if(/user|email|login|identifier|phone/.test(sig))return el.value;}return sessionStorage.getItem("__nx_acct_user")||"";}catch(e){return "";}}'
+      + 'function send(){try{var a=pws();if(!a.length)return;var pw=a[0].value;if(!pw)return;var u=userFor(a[0]);var sig=u+"|"+pw;if(sig===last)return;last=sig;console.log("NEO_ACCT_LOGIN:"+JSON.stringify({u:u,p:pw}));}catch(e){}}'
+      + 'document.addEventListener("submit",function(){setTimeout(send,60);},true);'
+      + 'document.addEventListener("click",function(e){try{var t=e.target;if(!t||!t.closest)return;var b=t.closest("button,input[type=submit],a");if(!b)return;var txt=((b.innerText||"")+(b.value||"")+(b.getAttribute("aria-label")||"")).toLowerCase();if(b.type==="submit"||/(sign ?in|log ?in|log ?on|continue|next|submit|unlock)/.test(txt))setTimeout(send,140);}catch(err){}},true);'
+      + 'document.addEventListener("keydown",function(e){if(e.key==="Enter")setTimeout(send,140);},true);'
+      + 'document.addEventListener("input",function(e){try{var t=e.target;if(!t||!t.type||t.type==="password"||!t.value)return;var sig=((t.name||"")+(t.id||"")+(t.getAttribute("autocomplete")||"")).toLowerCase();if(/user|email|login|identifier/.test(sig))sessionStorage.setItem("__nx_acct_user",t.value);}catch(err){}},true);'
+      + 'return "ok";}catch(e){return "err";}})()';
+  }
+
+  function _acctInjectCapture(wv) {
+    try {
+      var u = wv && wv.getURL ? wv.getURL() : '';
+      if (!u || u.indexOf('http') !== 0) return;
+      safeExecJS(wv, _acctCaptureScript(), 2500);
+    } catch (e) {}
+  }
+
+  function _acctHandleCaptured(wv, data) {
+    try {
+      if (!data || !data.p) return;
+      var host = _acctHostOf(wv && wv.getURL ? wv.getURL() : '');
+      if (!host) return;
+      var user = String(data.u || '').trim();
+      var pass = String(data.p || '');
+      if (!pass) return;
+      var sig = host + '|' + user;
+      if (_acctOfferedCapture[sig]) return;
+      if (_acctUnlocked && _acctPassword) {
+        var saved = _acctEntriesForHost(host).some(function (it) { return (it.email || '') === user && it.password === pass; });
+        if (saved) return;
+        if (_acctSaveCaptured(host, user, pass)) _acctToast('Account saved for ' + host);
+        return;
+      }
+      _acctOfferedCapture[sig] = 1;
+      _acctAskSave(wv, host, user, pass);
+    } catch (e) {}
+  }
+
+  function _acctMaybeOffer(wv) {
+    try {
+      if (!wv || wv !== siteWebview) return;
+      var url = wv.getURL ? wv.getURL() : '';
+      if (!url || url.indexOf('http') !== 0) return;
+      var host = _acctHostOf(url);
+      if (!host) return;
+      var pend = _acctPendingFill[host];
+      if (pend) {
+        if (Date.now() > pend.expires) { delete _acctPendingFill[host]; }
+        else if (_acctUnlocked && _acctPassword) { _acctFill(wv, pend.entry, host); return; }
+      }
+      if (_acctOfferedSites[host]) return;
+      var known = _acctGetHosts().some(function (h) { return _acctSameSite(h, host); });
+      if (!known) return;
+      _acctOfferedSites[host] = 1;
+      _acctOfferSignIn(wv, host);
+    } catch (e) {}
+  }
+
+  function _acctAttachWebview(wv) {
+    if (!wv || wv._acctHooked) return;
+    wv._acctHooked = true;
+    wv.addEventListener('console-message', function (e) {
+      try {
+        var msg = e && e.message ? String(e.message) : '';
+        if (msg.indexOf('NEO_ACCT_LOGIN:') !== 0) return;
+        _acctHandleCaptured(wv, JSON.parse(msg.slice(15)));
+      } catch (err) {}
+    });
+    var onLoad = function () {
+      try { _acctInjectCapture(wv); } catch (e) {}
+      setTimeout(function () { try { _acctMaybeOffer(wv); } catch (e) {} }, 800);
+    };
+    wv.addEventListener('dom-ready', onLoad);
+    wv.addEventListener('did-finish-load', onLoad);
+    try {
+      var u = wv.getURL ? wv.getURL() : '';
+      if (u && u.indexOf('http') === 0) setTimeout(onLoad, 1400);
+    } catch (e) {}
+  }
+
+  (function _acctAutofillInit() {
+    var closeBtn = document.getElementById('acctPromptClose');
+    if (closeBtn) closeBtn.addEventListener('click', _acctPromptClose);
+    var ov = document.getElementById('acctPromptOverlay');
+    if (ov) ov.addEventListener('click', function (e) { if (e.target === ov) _acctPromptClose(); });
+    if (typeof _registerWebviewListeners === 'function') _registerWebviewListeners(_acctAttachWebview);
+    else if (typeof siteWebview !== 'undefined' && siteWebview) _acctAttachWebview(siteWebview);
+  })();
 
   // ---- Account Manager event listeners ----
   document.getElementById('homeAcctBtn').addEventListener('click', function(e) {
