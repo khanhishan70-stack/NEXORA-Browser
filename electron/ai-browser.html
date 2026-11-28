@@ -12061,8 +12061,27 @@
     body.has-wallpaper .sidebar-right .sr-win-btns .min-win:hover { color: #febc2e !important; }
     body.has-wallpaper .sidebar-right .sr-win-btns .max-win:hover { color: #28c840 !important; }
 
-    /* ===== APPEARANCE: Chrome-style theme — tints the tabs and the tool buttons only.
-       The top bars and side rails stay transparent so the wallpaper keeps showing through. ===== */
+    /* ===== APPEARANCE: Chrome-style theme — colours the whole top chrome (titlebar,
+       tab strip, address bar) plus the tabs and the tool buttons. The side rails stay
+       transparent so the wallpaper keeps showing through. ===== */
+    html.neo-themed .titlebar,
+    html.neo-themed .tab-bar,
+    html.neo-themed .navbar,
+    html.neo-themed body.site-mode .titlebar,
+    html.neo-themed body.site-mode .tab-bar,
+    html.neo-themed body.site-mode .navbar,
+    html.neo-themed .browser.simplified .titlebar,
+    html.neo-themed .browser.simplified .navbar {
+      background: var(--th-bar) !important;
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+      border-bottom-color: var(--th-line) !important;
+      box-shadow: none !important;
+    }
+    html.neo-themed #urlInput {
+      background: color-mix(in srgb, #ffffff 16%, transparent) !important;
+      border-color: color-mix(in srgb, #ffffff 22%, transparent) !important;
+    }
     html.neo-themed .tab {
       background: var(--th-tab) !important;
       border-color: var(--th-line) !important;
@@ -45793,7 +45812,7 @@ el('extmInstallZip').addEventListener('click', function () {
     var mq = null;
     try { mq = window.matchMedia('(prefers-color-scheme: dark)'); } catch (e) {}
 
-    var VARS = ['--th-btn', '--th-btn-hover', '--th-tab', '--th-tab-on', '--th-panel', '--th-ink-dim', '--th-line', '--th-accent'];
+    var VARS = ['--th-bar', '--th-btn', '--th-btn-hover', '--th-tab', '--th-tab-on', '--th-panel', '--th-ink-dim', '--th-line', '--th-accent'];
 
     function apply() {
       var root = document.documentElement;
@@ -45809,6 +45828,7 @@ el('extmInstallZip').addEventListener('click', function () {
       var v;
       if (dark) {
         v = {
+          bar:   mix(base, '#000000', 0.32),
           btn:   mix(base, '#0a0f18', 0.52),
           btnH:  mix(base, '#161f2e', 0.36),
           tab:   mix(base, '#0d1420', 0.55),
@@ -45821,6 +45841,7 @@ el('extmInstallZip').addEventListener('click', function () {
       } else {
         var darkAccent = mix(base, '#000000', 0.15);
         v = {
+          bar:   mix(base, '#ffffff', 0.10),
           btn:   mix(base, '#ffffff', 0.52),
           btnH:  mix(base, '#ffffff', 0.36),
           tab:   mix(base, '#ffffff', 0.52),
@@ -45832,6 +45853,7 @@ el('extmInstallZip').addEventListener('click', function () {
         };
       }
       var st = root.style;
+      st.setProperty('--th-bar', v.bar);
       st.setProperty('--th-btn', v.btn);
       st.setProperty('--th-btn-hover', v.btnH);
       st.setProperty('--th-tab', v.tab);
