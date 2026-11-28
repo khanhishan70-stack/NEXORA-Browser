@@ -12060,6 +12060,76 @@
     body.has-wallpaper .sidebar-right .sr-win-btns .close-win:hover { color: #ff5f57 !important; }
     body.has-wallpaper .sidebar-right .sr-win-btns .min-win:hover { color: #febc2e !important; }
     body.has-wallpaper .sidebar-right .sr-win-btns .max-win:hover { color: #28c840 !important; }
+
+    /* ===== APPEARANCE: Chrome-style theme — tints the tabs and the tool buttons only.
+       The top bars and side rails stay transparent so the wallpaper keeps showing through. ===== */
+    html.neo-themed .tab {
+      background: var(--th-tab) !important;
+      border-color: var(--th-line) !important;
+      color: var(--th-ink-dim) !important;
+    }
+    html.neo-themed .tab.active {
+      background: var(--th-tab-on) !important;
+      border-color: var(--th-accent) !important;
+      color: var(--th-accent) !important;
+    }
+    html.neo-themed .vtab,
+    html.neo-themed .vtab-add,
+    html.neo-themed .sidebar-right .sr-tool-btn,
+    html.neo-themed .sidebar-right .shortcut-btn,
+    html.neo-themed .sidebar-right .sr-win-btns button,
+    html.neo-themed body.has-wallpaper .sidebar-right .sr-tool-btn,
+    html.neo-themed body.has-wallpaper .sidebar-right .shortcut-btn,
+    html.neo-themed body.has-wallpaper .sidebar-right .sr-win-btns button {
+      background: var(--th-btn) !important;
+      border-color: var(--th-line) !important;
+      color: var(--th-ink-dim) !important;
+    }
+    html.neo-themed .vtab.active {
+      background: var(--th-tab-on) !important;
+      color: var(--th-accent) !important;
+    }
+    html.neo-themed .vtab:hover,
+    html.neo-themed .vtab-add:hover,
+    html.neo-themed .sidebar-right .sr-tool-btn:hover,
+    html.neo-themed .sidebar-right .shortcut-btn:hover,
+    html.neo-themed body.has-wallpaper .sidebar-right .sr-tool-btn:hover,
+    html.neo-themed body.has-wallpaper .sidebar-right .shortcut-btn:hover {
+      background: var(--th-btn-hover) !important;
+    }
+    html.neo-themed .settings-panel {
+      background: var(--th-panel) !important;
+      border-color: var(--th-line) !important;
+    }
+    html.neo-themed .settings-header { border-color: var(--th-line) !important; }
+    html.neo-themed .new-tab-btn,
+    html.neo-themed .tab-group-btn { color: var(--th-ink-dim) !important; }
+    html.neo-themed.neo-light .setting-row span,
+    html.neo-themed.neo-light .setting-section-label { color: rgba(20,32,60,0.72) !important; }
+    /* Appearance picker */
+    #neoThemeChangeBtn { display:flex; align-items:center; justify-content:center; gap:6px; width:calc(100% - 32px); margin:0 16px 10px; padding:8px; border-radius:8px; font-family:inherit; font-size:12px; font-weight:600; cursor:pointer;
+      border:1px solid color-mix(in srgb, var(--th-accent, #00fff9) 55%, transparent);
+      background: color-mix(in srgb, var(--th-accent, #00fff9) 14%, transparent);
+      color: var(--th-accent, #00fff9); }
+    #neoThemeChangeBtn:hover { background: color-mix(in srgb, var(--th-accent, #00fff9) 24%, transparent); }
+    .neo-theme-mode { display:flex; gap:3px; margin:0 16px 10px; padding:3px; border-radius:99px; background:rgba(255,255,255,0.06); }
+    .neo-theme-mode button { flex:1; background:none; border:none; padding:6px 4px; border-radius:99px; font-family:inherit; font-size:11px; color:rgba(255,255,255,0.6); cursor:pointer; }
+    .neo-theme-mode button.active { background: color-mix(in srgb, var(--th-accent, #00fff9) 78%, #ffffff); color:#101826; font-weight:700; }
+    .neo-theme-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; padding:0 16px 10px; }
+    .neo-theme-grid.neo-collapsed { display:none; }
+    .neo-theme-tile { position:relative; aspect-ratio:4/3; border-radius:10px; cursor:pointer; overflow:hidden; border:1px solid rgba(255,255,255,0.1); transition:transform .15s, box-shadow .15s; }
+    .neo-theme-tile:hover { transform:translateY(-1px) scale(1.03); box-shadow:0 4px 14px rgba(0,0,0,0.35); }
+    .neo-theme-tile.active { box-shadow:0 0 0 2px var(--th-accent, #00fff9); }
+    .neo-theme-check { position:absolute; right:-1px; bottom:-1px; width:18px; height:18px; border-radius:50%; background:var(--th-accent, #00fff9); color:#0a0e1c; font-size:11px; font-weight:700; display:flex; align-items:center; justify-content:center; }
+    .neo-theme-custom { display:flex; align-items:center; justify-content:center; border:1px dashed rgba(255,255,255,0.22); background:rgba(255,255,255,0.04); color:rgba(255,255,255,0.55); font-size:15px; }
+    .neo-theme-follow { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:4px 16px 12px; }
+    .neo-theme-follow span { font-size:11px; color:rgba(255,255,255,0.55); }
+    /* Light chrome: keep the picker readable on the light panel */
+    html.neo-light .neo-theme-mode { background: rgba(0,0,0,0.06); }
+    html.neo-light .neo-theme-mode button { color: rgba(20,32,60,0.65); }
+    html.neo-light .neo-theme-tile { border-color: rgba(0,0,0,0.12); }
+    html.neo-light .neo-theme-custom { border-color: rgba(0,0,0,0.25); background: rgba(0,0,0,0.04); color: rgba(20,32,60,0.55); }
+    html.neo-light .neo-theme-follow span { color: rgba(20,32,60,0.65); }
   </style>
 </head>
 <body>
@@ -12405,6 +12475,24 @@
       <button id="settingsCloseBtn"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18"/><path d="M6 6l12 12"/></svg></button>
     </div>
     <div class="settings-body">
+      <div class="setting-section-label">Appearance</div>
+      <div class="neo-theme-panel">
+        <button type="button" id="neoThemeChangeBtn"><span>&#x1F3A8;</span> Change theme</button>
+        <div class="neo-theme-mode" id="neoThemeMode">
+          <button type="button" data-mode="light">&#x2600; Light</button>
+          <button type="button" data-mode="dark">&#x263E; Dark</button>
+          <button type="button" data-mode="device" class="active">Device</button>
+        </div>
+        <div class="neo-theme-grid" id="neoThemeGrid"></div>
+        <div class="neo-theme-follow">
+          <span>Theme the top bars, side panel &amp; tabs</span>
+          <label class="switch" style="position:relative;display:inline-block;width:36px;height:20px;flex-shrink:0;cursor:pointer;">
+            <input type="checkbox" id="neoThemeOn" style="opacity:0;width:0;height:0;">
+            <span class="slider" style="position:absolute;cursor:pointer;inset:0;background:rgba(255,255,255,0.1);border-radius:20px;transition:0.3s;"></span>
+          </label>
+        </div>
+      </div>
+
       <div class="setting-section-label">General</div>
       <label class="setting-row">
         <span>Search Engine</span>
@@ -45635,6 +45723,209 @@ el('extmInstallZip').addEventListener('click', function () {
     hook(activeWv());
     setTimeout(sync, 400);
     setTimeout(sync, 1600);
+  })();
+  </script>
+
+  <script>
+  /* ===== APPEARANCE: Chrome-style theme picker (top bars, side panel, tabs) ===== */
+  (function () {
+    var KEY = 'neo_chrome_theme';
+    var PRESETS = [
+      { name: 'Blue',     bar: '#1a73e8', accent: '#8ab4f8' },
+      { name: 'Graphite', bar: '#5f6368', accent: '#c7cdd1' },
+      { name: 'Indigo',   bar: '#283593', accent: '#9fa8da' },
+      { name: 'Steel',    bar: '#546e7a', accent: '#b0bec5' },
+      { name: 'Teal',     bar: '#00897b', accent: '#80cbc4' },
+      { name: 'Cyan',     bar: '#00838f', accent: '#80deea' },
+      { name: 'Green',    bar: '#2e7d32', accent: '#a5d6a7' },
+      { name: 'Leaf',     bar: '#7cb342', accent: '#c5e1a5' },
+      { name: 'Olive',    bar: '#9e9d24', accent: '#e6ee9c' },
+      { name: 'Amber',    bar: '#ef6c00', accent: '#ffcc80' },
+      { name: 'Cocoa',    bar: '#6d4c41', accent: '#d7ccc8' },
+      { name: 'Rose',     bar: '#ad1457', accent: '#f8bbd0' },
+      { name: 'Berry',    bar: '#880e4f', accent: '#f48fb1' },
+      { name: 'Plum',     bar: '#8e24aa', accent: '#e1bee7' },
+      { name: 'Violet',   bar: '#5e35b1', accent: '#b39ddb' }
+    ];
+    var state = { on: true, mode: 'device', color: '#1a73e8' };
+    try {
+      var raw = localStorage.getItem(KEY);
+      if (raw) {
+        var saved = JSON.parse(raw);
+        if (saved && typeof saved === 'object') {
+          for (var k in state) { if (Object.prototype.hasOwnProperty.call(saved, k)) state[k] = saved[k]; }
+        }
+      }
+    } catch (e) {}
+
+    function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+    function rgb(h) {
+      h = String(h || '').replace('#', '');
+      if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+      var n = parseInt(h, 16);
+      if (isNaN(n)) n = 0x1a73e8;
+      return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    }
+    function hex(a) {
+      return '#' + a.map(function (v) {
+        v = Math.max(0, Math.min(255, Math.round(v)));
+        return ('0' + v.toString(16)).slice(-2);
+      }).join('');
+    }
+    function mix(a, b, t) {
+      var A = rgb(a), B = rgb(b);
+      return hex([A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t, A[2] + (B[2] - A[2]) * t]);
+    }
+    function rgba(h, a) {
+      var c = rgb(h);
+      return 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + a + ')';
+    }
+    function presetOf(bar) {
+      var s = String(bar || '').toLowerCase();
+      for (var i = 0; i < PRESETS.length; i++) { if (PRESETS[i].bar.toLowerCase() === s) return PRESETS[i]; }
+      return null;
+    }
+    function accentOf(bar) {
+      var p = presetOf(bar);
+      return p ? p.accent : mix(bar, '#ffffff', 0.45);
+    }
+
+    var mq = null;
+    try { mq = window.matchMedia('(prefers-color-scheme: dark)'); } catch (e) {}
+
+    var VARS = ['--th-btn', '--th-btn-hover', '--th-tab', '--th-tab-on', '--th-panel', '--th-ink-dim', '--th-line', '--th-accent'];
+
+    function apply() {
+      var root = document.documentElement;
+      if (!state.on) {
+        root.classList.remove('neo-themed', 'neo-light');
+        VARS.forEach(function (v) { root.style.removeProperty(v); });
+        root.style.removeProperty('--vtab-accent');
+        return;
+      }
+      var dark = state.mode === 'dark' || (state.mode === 'device' && (!mq || mq.matches));
+      var base = state.color || '#1a73e8';
+      var accent = accentOf(base);
+      var v;
+      if (dark) {
+        v = {
+          btn:   mix(base, '#0a0f18', 0.52),
+          btnH:  mix(base, '#161f2e', 0.36),
+          tab:   mix(base, '#0d1420', 0.55),
+          tabOn: mix(accent, '#0e1220', 0.68),
+          panel: mix(base, '#0b101c', 0.72),
+          dim:   'rgba(255,255,255,0.55)',
+          line:  rgba(accent, 0.22),
+          accent: accent
+        };
+      } else {
+        var darkAccent = mix(base, '#000000', 0.15);
+        v = {
+          btn:   mix(base, '#ffffff', 0.52),
+          btnH:  mix(base, '#ffffff', 0.36),
+          tab:   mix(base, '#ffffff', 0.52),
+          tabOn: mix(accent, '#ffffff', 0.5),
+          panel: mix(base, '#ffffff', 0.82),
+          dim:   'rgba(20,27,43,0.62)',
+          line:  rgba(base, 0.28),
+          accent: darkAccent
+        };
+      }
+      var st = root.style;
+      st.setProperty('--th-btn', v.btn);
+      st.setProperty('--th-btn-hover', v.btnH);
+      st.setProperty('--th-tab', v.tab);
+      st.setProperty('--th-tab-on', v.tabOn);
+      st.setProperty('--th-panel', v.panel);
+      st.setProperty('--th-ink-dim', v.dim);
+      st.setProperty('--th-line', v.line);
+      st.setProperty('--th-accent', v.accent);
+      st.setProperty('--vtab-accent', v.accent);
+      root.classList.add('neo-themed');
+      root.classList.toggle('neo-light', !dark);
+    }
+
+    function renderGrid() {
+      var grid = document.getElementById('neoThemeGrid');
+      if (!grid) return;
+      grid.innerHTML = '';
+      PRESETS.forEach(function (p) {
+        var tile = document.createElement('div');
+        var active = !!state.on && String(state.color).toLowerCase() === p.bar.toLowerCase();
+        tile.className = 'neo-theme-tile' + (active ? ' active' : '');
+        tile.title = p.name;
+        tile.style.background = 'linear-gradient(165deg,' + p.bar + ' 0 55%,' + mix(p.bar, '#ffffff', 0.55) + ' 55% 100%)';
+        if (active) {
+          var chk = document.createElement('span');
+          chk.className = 'neo-theme-check';
+          chk.textContent = '\u2713';
+          tile.appendChild(chk);
+        }
+        tile.addEventListener('click', function () {
+          state.color = p.bar;
+          state.on = true;
+          save();
+          sync();
+        });
+        grid.appendChild(tile);
+      });
+      var off = document.createElement('div');
+      off.className = 'neo-theme-tile neo-theme-custom' + (state.on ? '' : ' active');
+      off.title = 'NEXORA default';
+      off.innerHTML = '<span>\u2715</span>';
+      if (!state.on) {
+        var c2 = document.createElement('span');
+        c2.className = 'neo-theme-check';
+        c2.textContent = '\u2713';
+        off.appendChild(c2);
+      }
+      off.addEventListener('click', function () { state.on = false; save(); sync(); });
+      grid.appendChild(off);
+    }
+
+    function sync() {
+      var modeBox = document.getElementById('neoThemeMode');
+      if (modeBox) {
+        Array.prototype.forEach.call(modeBox.querySelectorAll('button'), function (b) {
+          b.classList.toggle('active', b.getAttribute('data-mode') === state.mode);
+        });
+      }
+      var on = document.getElementById('neoThemeOn');
+      if (on) on.checked = !!state.on;
+      renderGrid();
+      apply();
+    }
+
+    function init() {
+      var modeBox = document.getElementById('neoThemeMode');
+      if (modeBox) {
+        modeBox.addEventListener('click', function (e) {
+          var b = e.target.closest && e.target.closest('button[data-mode]');
+          if (!b) return;
+          state.mode = b.getAttribute('data-mode');
+          save();
+          sync();
+        });
+      }
+      var on = document.getElementById('neoThemeOn');
+      if (on) on.addEventListener('change', function () { state.on = on.checked; save(); sync(); });
+      var changeBtn = document.getElementById('neoThemeChangeBtn');
+      if (changeBtn) {
+        changeBtn.addEventListener('click', function () {
+          var g = document.getElementById('neoThemeGrid');
+          if (g) g.classList.toggle('neo-collapsed');
+        });
+      }
+      if (mq) {
+        var onScheme = function () { if (state.mode === 'device') apply(); };
+        if (mq.addEventListener) mq.addEventListener('change', onScheme);
+        else if (mq.addListener) mq.addListener(onScheme);
+      }
+      sync();
+    }
+
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+    else init();
   })();
   </script>
 
