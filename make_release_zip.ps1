@@ -23,7 +23,7 @@ try {
     New-Item -ItemType Directory -Path $ecsTmp -Force | Out-Null
     $renamed = Join-Path $ecsTmp 'electron-v42.3.0-win32-x64.zip'
     if (-not (Test-Path $renamed)) { Copy-Item $cachedZip.FullName $renamed -Force }
-    & npx.cmd @electron/packager . NEXORA --platform=win32 --arch=x64 --out=../dist --overwrite --no-asar --icon=assets/nexora-icon.ico --version-string.ProductName="NEXORA Browser" --version-string.CompanyName="NEXORA" --version-string.FileDescription="NEXORA Browser" --version-string.OriginalFilename="NEXORA.exe" "--electronZipDir=$ecsTmp" 2>&1 | ForEach-Object { Write-Host "   $_" }
+    & node node_modules/@electron/packager/bin/electron-packager.mjs . NEXORA --platform=win32 --arch=x64 --out=../dist --overwrite --no-asar --icon=assets/nexora-icon.ico --ignore "(\.map$|player-script\.js|test_download|launch\.bat|start\.bat|crash\.log|\.packagerignore$)" --version-string.ProductName="NEXORA Browser" --version-string.CompanyName="NEXORA" --version-string.FileDescription="NEXORA Browser" --version-string.OriginalFilename="NEXORA.exe" "--electron-zip-dir=$ecsTmp" 2>&1 | ForEach-Object { Write-Host "   $_" }
   } else {
     Write-Host '   No cached ECS zip; trying network build...'
     & npm.cmd run build 2>&1 | ForEach-Object { Write-Host "   $_" }
@@ -39,6 +39,21 @@ $appDir = Join-Path $base 'dist\NEXORA-win32-x64\resources\app'
 # NOTE: vendor/ (highlight.js) is a real runtime asset of ai-browser.html - keep it.
 foreach ($junk in @('dist_v2', 'dist_v2_COPY', 'dist_new', 'dist', '.git')) {
   Remove-Item (Join-Path $appDir $junk) -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+# 1.6) Trim Chromium locales to English only (saves ~47 MB; en-US.pak is the fallback)
+$locDir = Join-Path $base 'dist\NEXORA-win32-x64\locales'
+if (Test-Path $locDir) {
+  Get-ChildItem $locDir -File | Where-Object { $_.Name -ne 'en-US.pak' } | ForEach-Object {
+    Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue
+  }
+  Write-Host '   Locales trimmed to en-US.pak'
+}
+
+# 1.7) Bundled backend: users must not need Python. Build it if it is missing/stale.
+if (-not (Test-Path (Join-Path $base 'ai UI DESIGN\backend\backend-bin\nexo-backend.exe'))) {
+  Write-Host '[1.7] Bundled backend missing - building it now (run build_backend.ps1)...'
+  & (Join-Path $base 'build_backend.ps1')
 }
 
 # 2) Clean staging
@@ -58,9 +73,9 @@ New-Item -ItemType Directory -Path $dstBackend -Force | Out-Null
 Get-ChildItem $srcBackend -Force | ForEach-Object {
   # NEVER ship private runtime data: real .env secrets, user accounts, memory,
   # vault, documents, or machine state. New users get .env.example instead.
-  $skipDir = $_.Name -in @('venv', '__pycache__', '.git', 'neo_accounts', 'memory', 'vault', 'documents', 'editor_assets', 'rag_docs', 'generated_code')
+  $skipDir = $_.Name -in @('venv', '__pycache__', '.git', 'neo_accounts', 'memory', 'vault', 'documents', 'editor_assets', 'rag_docs', 'generated_code', 'backend-build')
   if ($_.PSIsContainer -and $skipDir) { Write-Host "   skipped private folder: $($_.Name)" ; return }
-  $skipFile = ($_.Name -like '*.log') -or ($_.Name -eq '.env') -or ($_.Name -like '*_state.json') -or ($_.Name -in @('browser_state.json', 'offline_ai_state.json', 'ai_memory.json', 'esta_memory.json', 'server.err.log', 'server.out.log'))
+  $skipFile = ($_.Name -like '*.log') -or ($_.Name -eq '.env') -or ($_.Name -like '*_state.json') -or ($_.Name -like '_test_*.py') -or ($_.Name -like '_make_fixtures.py') -or ($_.Name -like '*.md') -or ($_.Name -in @('browser_state.json', 'offline_ai_state.json', 'ai_memory.json', 'esta_memory.json', 'server.err.log', 'server.out.log'))
   if (-not $_.PSIsContainer -and $skipFile) { Write-Host "   skipped private file: $($_.Name)"; return }
   Copy-Item -Recurse $_.FullName (Join-Path $dstBackend $_.Name)
 }
@@ -92,4 +107,4 @@ Write-Host "Size: ${sizeMB} MB"
 Write-Host ''
 Write-Host 'To hand this to users: they extract the folder, open "NEXORA Browser",'
 Write-Host 'double-click launch.bat (or NEXORA-win32-x64\NEXORA.exe directly).'
-Write-Host 'First run will ask for Python (once) to auto-create the backend venv.'
+Write-Host 'No Python needed: the AI backend ships prebuilt in ai UI DESIGN\backend\backend-bin.'

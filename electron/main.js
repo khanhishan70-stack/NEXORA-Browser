@@ -144,6 +144,12 @@ app.commandLine.appendSwitch('enable-blink-features', 'SharedArrayBuffer');
 // NOTE: do NOT set widevine-cdm-path/widevine-cdm-version switches here — they conflict with ECS.
 
 var _crashLogPath = null;
+
+// ===== RESILIENCE CORE (NRA) =====
+// Optional: null when core/dist has not been built. Nothing in the browser depends on it,
+// so a missing build degrades to the existing crash handling instead of breaking startup.
+var _nra = null;
+var _nraActiveWcId = 0;
 function getCrashLogPath() {
   if (!_crashLogPath) {
     try { _crashLogPath = path.join(app.getPath('userData'), 'crash.log'); } catch(e) {
@@ -174,6 +180,104 @@ app.on('web-contents-created', (event, wc) => {
   });
 });
 
+// ===== BACKEND PYTHON / VENV SELF-REPAIR =====
+// The release ZIP deliberately ships backend sources WITHOUT a venv (it is
+// machine-specific), and the old launcher batch file was the only thing that
+// created it. A browser restarted by the updater never runs launch.bat, so it
+// used to spawn the system `python`, which has no Flask and crash-looped
+// forever - the AI backend then never came up on that install.
+// These helpers make the app set the venv up itself and keep the backend alive.
+let _backendSetupRunning = false;
+let _backendWatchdogOn = false;
+
+function _backendPythonWorks(py) {
+  try {
+    if (!py || !fs.existsSync(py)) return false;
+    const r = require('child_process').spawnSync(py, ['-c', 'import flask'], { windowsHide: true, timeout: 8000 });
+    return !!(r && r.status === 0);
+  } catch(e) { return false; }
+}
+
+function _findRealPython() {
+  const cands = ['python', 'python3',
+    path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Python', 'Python313', 'python.exe'),
+    path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Python', 'Python312', 'python.exe'),
+    'C:\\Program Files\\Python313\\python.exe', 'C:\\Program Files\\Python312\\python.exe'];
+  for (const p of cands) {
+    if (!p) continue;
+    if (p.indexOf('\\') !== -1 && !fs.existsSync(p)) continue;
+    try {
+      const r = require('child_process').spawnSync(p, ['--version'], { encoding: 'utf8', windowsHide: true, timeout: 8000 });
+      const out = String((r && r.stdout) || '') + String((r && r.stderr) || '');
+      if (/Python 3\./i.test(out)) return p;
+    } catch(e) {}
+  }
+  return '';
+}
+
+// Creates (or repairs) <backend>\venv and installs requirements.txt, once.
+function _ensureBackendVenv(dir) {
+  if (_backendSetupRunning) return;
+  const venvPy = path.join(dir, 'venv', 'Scripts', 'python.exe');
+  const req = path.join(dir, 'requirements.txt');
+  if (!fs.existsSync(path.join(dir, 'app.py')) || !fs.existsSync(req)) return;
+  const lock = path.join(os.tmpdir(), 'nexora-backend-setup.lock');
+  try {
+    if (fs.existsSync(lock) && (Date.now() - fs.statSync(lock).mtimeMs) < 15 * 60 * 1000) return;
+  } catch(e) {}
+  const haveVenv = fs.existsSync(venvPy);
+  const basePy = haveVenv ? '' : _findRealPython();
+  if (!haveVenv && !basePy) {
+    console.warn('[Backend] No real Python found - cannot create the AI backend venv');
+    return;
+  }
+  _backendSetupRunning = true;
+  const log = path.join(os.tmpdir(), 'nexora-backend-setup.log');
+  try { fs.writeFileSync(lock, String(Date.now())); } catch(e) {}
+  const steps = [];
+  if (!haveVenv) steps.push('"' + basePy + '" -m venv "' + path.join(dir, 'venv') + '"');
+  steps.push('"' + venvPy + '" -m pip install --disable-pip-version-check --no-input -r "' + req + '"');
+  const cmd = steps.join(' && ') + ' >> "' + log + '" 2>&1';
+  console.log('[Backend] Setting up the AI backend venv (one time, needs internet)...');
+  let child;
+  try {
+    child = spawn('cmd.exe', ['/d', '/s', '/c', cmd], { cwd: dir, windowsHide: true, stdio: 'ignore' });
+  } catch(e) {
+    _backendSetupRunning = false;
+    try { fs.unlinkSync(lock); } catch(e2) {}
+    return;
+  }
+  const finish = (code) => {
+    _backendSetupRunning = false;
+    try { fs.unlinkSync(lock); } catch(e) {}
+    if (_backendPythonWorks(venvPy)) {
+      console.log('[Backend] AI backend venv ready - starting it');
+      startBackend();
+    } else {
+      console.warn('[Backend] Backend venv setup failed (exit ' + code + '). See ' + log);
+    }
+  };
+  child.on('error', () => finish(1));
+  child.on('exit', (code) => finish(code == null ? 1 : code));
+}
+
+// Keeps the AI alive for as long as the browser is open: if the backend is not
+// listening (killed, never started, gave up after a crash loop), start it again.
+function _backendWatchdog() {
+  try {
+    if (_backendQuitting || backendProcess || _backendSetupRunning) return;
+    const http = require('http');
+    const req = http.get('http://127.0.0.1:' + BACKEND_PORT + '/api/health', (res) => { try { res.resume(); } catch(e) {} });
+    req.on('error', () => {
+      if (_backendQuitting || backendProcess) return;
+      console.log('[Backend] Watchdog: AI backend is down - starting it again');
+      startBackend();
+    });
+    req.setTimeout(3000, () => { try { req.destroy(); } catch(e) {} });
+    req.end();
+  } catch(e) {}
+}
+
 // Backend config — resolve path relative to project root whether in dev or packaged mode
 function resolveBackendDir() {
   // Try common relative paths from the executable
@@ -187,6 +291,15 @@ function resolveBackendDir() {
     // Absolute fallback
     'C:\\Users\\Admin\\OneDrive\\Desktop\\browser AI\\ai UI DESIGN\\backend',
   ];
+  // Prefer a copy whose venv can actually import Flask: a venv-less copy (the
+  // shipped ZIP) can only crash-loop, while another copy on this PC may work.
+  const _bundled = (c) => fs.existsSync(path.join(c, 'backend-bin', 'nexo-backend.exe'));
+  const _ready = candidates.filter(function(c) {
+    if (!fs.existsSync(path.join(c, 'app.py'))) return false;
+    // A bundled backend needs neither Python nor a venv, so it always counts as ready.
+    return _bundled(c) || _backendPythonWorks(path.join(c, 'venv', 'Scripts', 'python.exe'));
+  });
+  if (_ready.length) { console.log('[Backend] Found (venv ready) at', _ready[0]); return _ready[0]; }
   for (const c of candidates) {
     const appPy = path.join(c, 'app.py');
     if (fs.existsSync(appPy)) { console.log('[Backend] Found at', c); return c; }
@@ -196,6 +309,13 @@ function resolveBackendDir() {
   return path.resolve(__dirname, '..', 'ai UI DESIGN', 'backend');
 }
 const BACKEND_DIR = resolveBackendDir();
+// PyInstaller build of the backend. When present it is used instead of Python, so a user's
+// PC needs no Python install, no pip and no venv - the main reason a fresh download used to
+// open with "AI backend OFF". Built by build_backend.ps1.
+const BUNDLED_BACKEND_EXE = path.join(BACKEND_DIR, 'backend-bin', 'nexo-backend.exe');
+function _hasBundledBackend() {
+  try { return fs.existsSync(BUNDLED_BACKEND_EXE); } catch (e) { return false; }
+}
 const BACKEND_PORT = 5000;
 let backendProcess = null;
 let _backendQuitting = false;
@@ -321,11 +441,14 @@ function startBackend() {
       resolve();
       return;
     }
-    // Adopt, don't fight: if a HEALTHY backend already answers (left running
-    // by another copy, or a previous session), use it instead of killing it
-    // and spawning our own. Two copies killing each other's backends is what
-    // caused flashing-console restart loops. Falls through to a fresh spawn
-    // when nothing healthy answers.
+    if (backendProcess) { resolve(); return; }
+    _backendQuitting = false;
+    if (!_backendWatchdogOn) { _backendWatchdogOn = true; setInterval(_backendWatchdog, 20000); }
+    // Adopt, don't fight: if a HEALTHY backend already answers (left running by
+    // another copy, or a previous session), use it instead of killing it and
+    // spawning our own. Two copies killing each other's backends is what caused
+    // flashing-console restart loops. Falls through to a fresh spawn when
+    // nothing healthy answers.
     try {
       if (_backendAliveSync()) {
         console.log('[Backend] Healthy backend already running - adopting it.');
@@ -334,40 +457,46 @@ function startBackend() {
         return;
       }
     } catch (e) {}
-    // Keep the offline AI warm in parallel — backend health poll gives it time to boot.
+    // Keep the offline AI warm in parallel - backend health poll gives it time to boot.
     startOllama();
-    // Find Python in the venv
-    const pyPaths = [
-      path.join(BACKEND_DIR, 'venv', 'Scripts', 'pythonw.exe'),
-      path.join(BACKEND_DIR, 'venv', 'Scripts', 'python.exe'),
-      path.join(BACKEND_DIR, '..', '.venv', 'Scripts', 'pythonw.exe'),
-      path.join(BACKEND_DIR, '..', '.venv', 'Scripts', 'python.exe'),
-      path.join(BACKEND_DIR, '.venv', 'Scripts', 'pythonw.exe'),
-      path.join(BACKEND_DIR, '.venv', 'Scripts', 'python.exe'),
-      'pythonw',
-      'python',
-      'python3',
-    ];
-    let pythonExe = null;
-    for (const p of pyPaths) {
-      if (p === 'python' || p === 'python3' || p === 'pythonw') { pythonExe = p; break; }
-      if (fs.existsSync(p)) { pythonExe = p; break; }
-    }
-    if (!pythonExe) { pythonExe = 'python'; }
-
+    const bundled = _hasBundledBackend();
     const appPy = path.join(BACKEND_DIR, 'app.py');
-    if (!fs.existsSync(appPy)) {
-      console.warn('[Backend] app.py not found at', appPy);
-      resolve();
-      return;
+    let pythonExe = null;
+    if (!bundled) {
+      // Find Python in the venv
+      // pythonw.exe first: it never opens a console window, so the backend cannot
+      // flash a black box on screen. python.exe stays as the fallback.
+      const pyPaths = [
+        path.join(BACKEND_DIR, 'venv', 'Scripts', 'pythonw.exe'),
+        path.join(BACKEND_DIR, 'venv', 'Scripts', 'python.exe'),
+        path.join(BACKEND_DIR, '..', '.venv', 'Scripts', 'pythonw.exe'),
+        path.join(BACKEND_DIR, '..', '.venv', 'Scripts', 'python.exe'),
+        path.join(BACKEND_DIR, '.venv', 'Scripts', 'pythonw.exe'),
+        path.join(BACKEND_DIR, '.venv', 'Scripts', 'python.exe'),
+        'pythonw',
+        'python',
+        'python3',
+      ];
+      for (const p of pyPaths) {
+        if (p === 'python' || p === 'python3' || p === 'pythonw') { pythonExe = p; break; }
+        if (fs.existsSync(p)) { if (_backendPythonWorks(p)) { pythonExe = p; break; } }
+      }
+      if (!pythonExe) { _ensureBackendVenv(BACKEND_DIR); pythonExe = 'python'; }
+      if (!fs.existsSync(appPy)) {
+        console.warn('[Backend] app.py not found at', appPy);
+        resolve();
+        return;
+      }
     }
 
     // Free the port from any stale/orphaned backend so THIS launch's fresh code binds.
     _killStaleBackend('pre-launch');
     const wait = () => {
       _backendStartedAt = Date.now();
-      console.log('[Backend] Starting:', pythonExe, appPy);
-      backendProcess = spawn(pythonExe, [appPy], {
+      const cmd = bundled ? BUNDLED_BACKEND_EXE : pythonExe;
+      const args = bundled ? [] : [appPy];
+      console.log('[Backend] Starting:', cmd, args.join(' ') + (bundled ? ' (bundled backend, no Python needed)' : ''));
+      backendProcess = spawn(cmd, args, {
         cwd: BACKEND_DIR,
         stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: true,
@@ -1541,8 +1670,52 @@ async function loadAllExtensions() {
   }
 }
 
+// ===== RESILIENCE CORE (NRA): process-level failures =====
+// Electron's supported hook for GPU/utility process deaths. A GPU crash is recorded and
+// reported; Chromium owns the restart, so the core never pretends to "recover" it.
+app.on('child-process-gone', (event, details) => {
+  if (!_nra || !details) return;
+  try {
+    if (details.type === 'GPU') {
+      console.log('[NRA] GPU process gone: ' + details.reason);
+      _nra.report({ type: 'gpu-crashed', at: Date.now(), reason: details.reason || 'crashed' });
+    } else {
+      _nra.report({
+        type: 'child-process-gone',
+        at: Date.now(),
+        processType: details.type,
+        reason: details.reason || 'crashed',
+        exitCode: details.exitCode || 0,
+      });
+    }
+  } catch (e) {}
+});
+
 app.whenReady().then(async () => {
   await loadAllExtensions();
+  // ===== RESILIENCE CORE (NRA) =====
+  try {
+    const nraHost = require('./core-host/nra');
+    _nra = nraHost.startResilienceCore({
+      app,
+      webContents,
+      powerMonitor,
+      userDataDir: app.getPath('userData'),
+      activeWcId: () => _nraActiveWcId,
+      send: (channel, payload) => {
+        const w = BrowserWindow.getAllWindows().find((x) => !x.isDestroyed());
+        if (!w) return;
+        try { w.webContents.send(channel, payload); } catch (e) {}
+      },
+    });
+    ipcMain.handle('nra:snapshot', async () => (_nra ? await _nra.core.snapshot() : null));
+    ipcMain.handle('nra:incidents', async (e, limit) =>
+      (_nra ? _nra.core.incidents(Math.min(Number(limit) || 25, 100)) : []));
+    ipcMain.handle('nra:recoveries', async () => (_nra ? _nra.core.recentRecoveries() : []));
+    ipcMain.on('nra:active-tab', (e, wcId) => { _nraActiveWcId = Number(wcId) || 0; });
+  } catch (err) {
+    console.warn('[NRA] core unavailable:', err && err.message);
+  }
   // Register neo:// protocol for serving downloaded files
   protocol.handle('neo', (request) => {
     var fileName = decodeURIComponent(request.url.replace(/^neo:\/\//, ''));
@@ -1859,6 +2032,178 @@ app.whenReady().then(async () => {
       }
       return { ok: true, count: ok };
     } catch(e) { console.error('[ACCT] cookie import error:', e.message); return { ok: false, error: e.message }; }
+  });
+
+  // ===== CHROME PROFILE SIGN-IN SYNC =====
+  // Detects when the user visits a site they're already signed into in Google Chrome,
+  // and offers to import those login cookies into NEXORA with a one-click popup.
+  // Uses Python's built-in sqlite3 module (no npm install needed) to read Chrome's
+  // Cookies SQLite file, which may be locked by the running Chrome process.
+  var _CHROME_PROFILE_PATH = null;
+  function _chromeProfilePath() {
+    if (_CHROME_PROFILE_PATH) return _CHROME_PROFILE_PATH;
+    var candidates = [
+      path.join(process.env.LOCALAPPDATA || '', 'Google', 'Chrome', 'User Data', 'Default'),
+      path.join(process.env.LOCALAPPDATA || '', 'Google', 'Chrome', 'User Data', 'Profile 1'),
+      path.join(process.env.LOCALAPPDATA || '', 'Google', 'Chrome', 'User Data', 'Profile 2'),
+    ];
+    for (var i = 0; i < candidates.length; i++) {
+      if (fs.existsSync(path.join(candidates[i], 'Cookies'))) { _CHROME_PROFILE_PATH = candidates[i]; return candidates[i]; }
+    }
+    return null;
+  }
+  function _chromeProfileName() {
+    var p = _chromeProfilePath();
+    if (!p) return 'Google Chrome';
+    var name = path.basename(p);
+    return name === 'Default' ? 'Google Chrome' : 'Chrome (' + name + ')';
+  }
+  // Use Python to read Chrome's cookies SQLite DB (Python ships with sqlite3).
+  // This avoids needing npm-native sqlite3 and handles locked files via temp copy.
+  function _readChromeCookiesViaPython(dbPath, hostFilter) {
+    return new Promise(function(resolve) {
+      var tmpFile = path.join(os.tmpdir(), 'neo_chrome_cookies_' + Date.now() + '.pytmp');
+      var pyScript = path.join(os.tmpdir(), 'neo_chrome_read_' + Date.now() + '.py');
+      try {
+        // Copy the DB first (Chrome keeps it locked while running)
+        fs.copyFileSync(dbPath, tmpFile);
+      } catch(e) {
+        try { fs.unlinkSync(tmpFile); } catch(_) {}
+        return resolve({ ok: false, error: 'Cannot read Chrome cookies file (may be in use).' });
+      }
+      var hostArg = hostFilter ? ' "' + hostFilter.replace(/"/g, '\\"') + '"' : '';
+      // Build Python script as array of lines, join with real newlines
+      var pyLines = [
+        'import sqlite3, json, sys, time',
+        'try:',
+        '    conn = sqlite3.connect(sys.argv[1])',
+        "    conn.row_factory = sqlite3.Row",
+        '    cur = conn.cursor()',
+        '    host = sys.argv[2] if len(sys.argv) > 2 else None',
+        '    now_us = int(time.time()) * 1000000 + 11644473600',
+        '    if host:',
+        "        like = '%' + host + '%'",
+        '        cur.execute("SELECT host_key, name, value, path, expires_utc, is_secure, is_httponly, same_site FROM cookies WHERE host_key LIKE ? AND length(value) > 0 AND (expires_utc > ? OR expires_utc = 0)", (like, now_us))',
+        '    else:',
+        "        cur.execute(\"SELECT host_key, name, value, path, expires_utc, is_secure, is_httponly, same_site FROM cookies WHERE length(value) > 0 AND host_key NOT LIKE '%%.local' AND host_key NOT LIKE '%%.dev' AND host_key NOT LIKE 'localhost' AND (expires_utc > ? OR expires_utc = 0)\", (now_us,))",
+        '    rows = cur.fetchall()',
+        '    conn.close()',
+        '    site_map = {}',
+        '    for r in rows:',
+        '        host_key = (r[0] or "").lstrip(".")',
+        '        if not host_key or "." not in host_key: continue',
+        '        if host_key.startswith("localhost") or host_key.startswith("127.") or host_key.startswith("192.168.") or host_key.startswith("10.") or host_key.startswith("0."): continue',
+        '        key = host_key',
+        '        if key not in site_map: site_map[key] = {"host": key, "cookieCount": 0, "hasAuth": False}',
+        '        site_map[key]["cookieCount"] += 1',
+        '        name = (r[1] or "").lower()',
+        '        if any(k in name for k in ["session", "token", "auth", "sid", "login", "csrf", "jwt", "access", "refresh", "id_token", "__Host-", "__Secure-"]): site_map[key]["hasAuth"] = True',
+        '    results = [v for v in site_map.values() if v["hasAuth"] and v["cookieCount"] >= 2]',
+        '    results.sort(key=lambda x: x["cookieCount"], reverse=True)',
+        '    if len(results) > 80: results = results[:80]',
+        '    if host:',
+        '        out = []',
+        '        for r in rows:',
+        '            out.append({"host_key": r[0], "name": r[1], "value": r[2], "path": r[3], "expires_utc": r[4], "is_secure": bool(r[5]), "is_httponly": bool(r[6]), "same_site": r[7]})',
+        '        print(json.dumps({"mode": "import", "cookies": out}))',
+        '    else:',
+        '        print(json.dumps({"mode": "list", "sites": results}))',
+        'except Exception as e:',
+        '    print(json.dumps({"error": str(e)}))',
+      ];
+      var pyCode = pyLines.join('\n') + '\n';
+      try {
+        fs.writeFileSync(pyScript, pyCode, 'utf8');
+      } catch(e) {
+        try { fs.unlinkSync(tmpFile); } catch(_) {}
+        try { fs.unlinkSync(pyScript); } catch(_) {}
+        return resolve({ ok: false, error: 'Failed to create temp script: ' + e.message });
+      }
+      var pyExe = 'python';
+      // Prefer the venv python if available (same one used for backend)
+      var venvPy = path.join(__dirname, '..', 'ai UI DESIGN', 'backend', 'venv', 'Scripts', 'python.exe');
+      if (fs.existsSync(venvPy)) pyExe = venvPy;
+      var spawn = require('child_process').spawn;
+      var proc = spawn(pyExe, [pyScript, tmpFile + hostArg], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+      var stdout = '';
+      var stderr = '';
+      proc.stdout.on('data', function(d) { stdout += d.toString(); });
+      proc.stderr.on('data', function(d) { stderr += d.toString(); });
+      proc.on('close', function(code) {
+        try { fs.unlinkSync(tmpFile); } catch(_) {}
+        try { fs.unlinkSync(pyScript); } catch(_) {}
+        if (code !== 0 && !stdout.trim()) {
+          return resolve({ ok: false, error: stderr || 'Python script failed.' });
+        }
+        try {
+          var parsed = JSON.parse(stdout.trim());
+          if (parsed.error) return resolve({ ok: false, error: parsed.error });
+          if (parsed.mode === 'import') return resolve({ ok: true, cookies: parsed.cookies });
+          return resolve({ ok: true, sites: parsed.sites, chromeName: _chromeProfileName() });
+        } catch(e) {
+          return resolve({ ok: false, error: 'Failed to parse Chrome cookies data.' });
+        }
+      });
+      proc.on('error', function(e) {
+        try { fs.unlinkSync(tmpFile); } catch(_) {}
+        try { fs.unlinkSync(pyScript); } catch(_) {}
+        resolve({ ok: false, error: e.message });
+      });
+    });
+  }
+  ipcMain.handle('chrome-sites-check', async () => {
+    try {
+      var prof = _chromeProfilePath();
+      if (!prof) return { ok: false, error: 'Google Chrome profile not found on this PC. Is Chrome installed?' };
+      var dbPath = path.join(prof, 'Cookies');
+      if (!fs.existsSync(dbPath)) return { ok: false, error: 'Chrome Cookies file not found.' };
+      var result = await _readChromeCookiesViaPython(dbPath, null);
+      if (result.sites && result.sites.length > 0) {
+        console.log('[CHROME-SYNC] Found ' + result.sites.length + ' sites with active logins in Chrome');
+      }
+      return result;
+    } catch(e) { return { ok: false, error: e.message }; }
+  });
+  ipcMain.handle('chrome-import-cookies', async (event, host) => {
+    try {
+      if (!host || typeof host !== 'string') return { ok: false, error: 'Invalid host.' };
+      var prof = _chromeProfilePath();
+      if (!prof) return { ok: false, error: 'Chrome profile not found.' };
+      var dbPath = path.join(prof, 'Cookies');
+      if (!fs.existsSync(dbPath)) return { ok: false, error: 'Chrome Cookies file not found.' };
+      var result = await _readChromeCookiesViaPython(dbPath, host);
+      if (!result.ok) return result;
+      if (!result.cookies || !result.cookies.length) return { ok: true, count: 0, message: 'No login cookies found for this site in Chrome.' };
+      var ses = _neoSessionForSync();
+      var imported = 0;
+      for (var i = 0; i < result.cookies.length; i++) {
+        var c = result.cookies[i];
+        try {
+          var scheme = c.is_secure ? 'https' : 'http';
+          var domain = String(c.host_key || host).replace(/^\./, '');
+          var cookiePath = c.path || '/';
+          var opts = {
+            url: scheme + '://' + domain + cookiePath,
+            name: c.name,
+            value: c.value,
+            path: cookiePath,
+            secure: !!c.is_secure,
+            httpOnly: !!c.is_httponly,
+            sameSite: (c.same_site !== undefined ? String(c.same_site) : 'unspecified')
+          };
+          if (c.expires_utc && c.expires_utc > 0) {
+            opts.expirationDate = (c.expires_utc - 11644473600000000) / 10000000;
+          }
+          if (c.host_key && c.host_key.charAt(0) === '.') {
+            opts.domain = c.host_key.replace(/^\./, '');
+          }
+          await ses.cookies.set(opts);
+          imported++;
+        } catch(e) {}
+      }
+      console.log('[CHROME-SYNC] Imported ' + imported + ' cookies for ' + host + ' from Chrome');
+      return { ok: true, count: imported };
+    } catch(e) { return { ok: false, error: e.message }; }
   });
 
   // ===== GOOGLE AUTH - SCOPED CLEANUP (testing / stuck logins) =====
@@ -2665,6 +3010,10 @@ app.whenReady().then(async () => {
   // one-click "Download update" banner. Installing stays manual (portable
   // ZIP), but no user ever misses a release again.
   var _updateDismissed = '';
+  // "Later" only silences the banner for THIS run: the prompt comes back on
+  // the next launch until the user actually updates.
+  var _updateDismissedSession = '';
+  var _updateLastInfo = null;
   var _updateFile = null;
   try {
     var _updDir = path.join(app.getPath('userData'), 'neo-data');
@@ -2720,6 +3069,45 @@ app.whenReady().then(async () => {
       get('https://api.github.com/repos/khanhishan70-stack/NEXORA-Browser/releases/latest', 0);
     });
   }
+  // The published WEBSITE is the source of truth for "what is released":
+  // bump releaseInfo.version (+ windowsInstallerUrl) in the site config and
+  // every older install starts prompting on its next launch.
+  var SITE_URL = 'https://khanhishan70-stack.github.io/NEXORA-Browser/';
+  var SITE_CONFIG_URL = SITE_URL + 'config.js';
+  function _fetchText(url, redirs) {
+    return new Promise(function(resolve, reject) {
+      try {
+        var req = https.get(url, { headers: { 'User-Agent': 'NEXORA-Browser-Updater', 'Cache-Control': 'no-cache' } }, function(res) {
+          var code = res.statusCode || 0;
+          if (code >= 300 && code < 400 && res.headers.location) {
+            res.resume();
+            var next = new URL(res.headers.location, url).toString();
+            return resolve(_fetchText(next, (redirs || 0) + 1));
+          }
+          if (code !== 200) { res.resume(); return reject(new Error('HTTP ' + code)); }
+          var buf = '';
+          res.on('data', function(c) { buf += c; });
+          res.on('end', function() { resolve(buf); });
+          res.on('error', reject);
+        });
+        req.setTimeout(15000, function() { try { req.destroy(new Error('Update check timed out')); } catch(e) {} });
+        req.on('error', reject);
+      } catch(e) { reject(e); }
+    });
+  }
+  function _fetchSiteRelease() {
+    return _fetchText(SITE_CONFIG_URL + '?cb=' + Date.now()).then(function(txt) {
+      var vm = String(txt || '').match(/releaseInfo\s*:\s*\{[^}]*?version\s*:\s*["']([^"']+)["']/i);
+      if (!vm || !vm[1]) return null;
+      var zm = String(txt).match(/windowsInstallerUrl\s*:\s*["']([^"']+)["']/i);
+      var rm = String(txt).match(/releasesUrl\s*:\s*["']([^"']+)["']/i);
+      return {
+        version: String(vm[1]).replace(/^v/i, '').trim(),
+        zip: zm ? String(zm[1]).trim() : '',
+        url: rm ? String(rm[1]).trim() : SITE_URL
+      };
+    });
+  }
   function _updateBroadcast(info) {
     try {
       var wins = BrowserWindow.getAllWindows() || [];
@@ -2734,25 +3122,50 @@ app.whenReady().then(async () => {
       var now = Date.now();
       if (!manual && now - _updateLastCheck < 6 * 3600 * 1000) return;
       _updateLastCheck = now;
-      _fetchReleaseJson().then(function(rel) {
+      _fetchSiteRelease().catch(function() { return null; }).then(function(site) {
         try {
-          var tag = String((rel && rel.tag_name) || '').replace(/^v/i, '');
-          var url = rel && rel.html_url ? String(rel.html_url) : '';
+          if (!site) return;
+          var tag = String(site.version || '');
+          var url = site.url || SITE_URL;
           if (!tag || !url) return;
           if (!_verIsNewer(tag, _localAppVersion())) return;
-          if (!manual && tag === _updateDismissed) return;
-          var notes = '';
+          if (!manual && tag === _updateDismissedSession) return;
+          var notes = 'A newer NEXORA update is ready \u2014 install it in one click.';
           try {
-            notes = String((rel && rel.body) || '').replace(/[#*_`>\r]/g, '').replace(/\n+/g, ' ').trim().slice(0, 300);
+            notes = notes;
           } catch(e) {}
-          _updateBroadcast({ version: tag, url: url, notes: notes });
+          var info = { version: tag, url: url, zip: site.zip || '', notes: notes };
+          _updateLastInfo = info;
+          _updateBroadcast(info);
         } catch(e) {}
       }).catch(function() {});
     } catch(e) {}
   }
   ipcMain.handle('update-check-now', async function() { try { _updateCheck(true); return true; } catch(e) { return false; } });
   ipcMain.handle('update-dismiss', async function(event, v) {
-    try { _updateDismissed = String(v || ''); _updateSave(); return true; } catch(e) { return false; }
+    try {
+      var _tag = String(v || '');
+      _updateDismissed = _tag;
+      _updateDismissedSession = _tag;
+      _updateSave();
+      return true;
+    } catch(e) { return false; }
+  });
+  // The renderer asks once per launch: if the first broadcast landed before its
+  // listener existed, the prompt still shows every time the browser opens.
+  ipcMain.handle('update-status', async function() {
+    try { return _updateLastInfo; } catch(e) { return null; }
+  });
+  // The UI shows the running build ("v1.0.10 - Latest") so users always know
+  // which version they have and whether the site offers something newer.
+  ipcMain.handle('app-info', async function() {
+    try {
+      return {
+        version: _localAppVersion(),
+        packaged: !!app.isPackaged,
+        latest: _updateLastInfo ? String(_updateLastInfo.version || '') : ''
+      };
+    } catch(e) { return { version: _localAppVersion(), packaged: false, latest: '' }; }
   });
   try { setTimeout(function() { _updateCheck(false); }, 10000); } catch(e) {}
   try { setInterval(function() { _updateCheck(false); }, 6 * 3600 * 1000); } catch(e) {}
@@ -2784,6 +3197,10 @@ app.whenReady().then(async () => {
             return get(next, (redirs || 0) + 1);
           }
           if (code !== 200) { res.resume(); return reject(new Error('HTTP ' + code)); }
+          if (!total) {
+            var _cl = parseInt(res.headers && res.headers['content-length'], 10);
+            if (_cl > 0) total = _cl;
+          }
           var tmp = dest + '.part';
           var out = fs.createWriteStream(tmp);
           res.on('data', function(c) {
@@ -2819,15 +3236,20 @@ app.whenReady().then(async () => {
       get(url, 0);
     });
   }
-  ipcMain.handle('update-download-install', async function() {
+  ipcMain.handle('update-download-install', async function(event, payload) {
     try {
       if (!app.isPackaged) return { ok: false, error: 'dev-mode' };
       var installDir = '';
       try { installDir = path.dirname(app.getPath('exe') || ''); } catch(e) {}
       if (!installDir) return { ok: false, error: 'no-dir' };
-      var rel = await _fetchReleaseJson();
+      var directUrl = payload && payload.zip ? String(payload.zip) : '';
+      var rel = directUrl ? null : await _fetchReleaseJson();
       var assets = (rel && rel.assets) || [];
       var zip = null;
+      if (directUrl) {
+        var dname = directUrl.split('?')[0].split('/').pop() || 'NEXORA-update.zip';
+        zip = { name: dname, browser_download_url: directUrl, size: 0 };
+      }
       for (var i = 0; i < assets.length; i++) {
         var nm = String(assets[i].name || '');
         if (/\.zip$/i.test(nm) && assets[i].browser_download_url) { zip = assets[i]; break; }
@@ -2858,9 +3280,44 @@ app.whenReady().then(async () => {
       L.push("Log('applier start')");
       L.push("$zip = '" + psQ(zipPath) + "'");
       L.push("$stage = Join-Path $env:TEMP 'nxu'");
+      L.push("$lock = Join-Path $env:TEMP 'nxu-extract.lock'");
+      L.push("$ready = Join-Path $stage 'ready.txt'");
       L.push("$dest = '" + psQ(installDir) + "'");
       L.push("$wantPid = " + process.pid);
+      L.push("$log = Join-Path $env:TEMP 'nxu-apply.log'");
+      L.push("function Log($m) { try { Add-Content -Path $log -Value ((Get-Date -Format o) + ' ' + $m) } catch {} }");
+      L.push("function Pump { [Windows.Forms.Application]::DoEvents() }");
+      L.push("$form = New-Object Windows.Forms.Form");
+      L.push("$form.Text = 'NEXORA Update'");
+      L.push("$form.Size = New-Object Drawing.Size(380, 120)");
+      L.push("$form.StartPosition = 'CenterScreen'");
+      L.push("$form.TopMost = $true");
+      L.push("$form.FormBorderStyle = 'FixedDialog'");
+      L.push("$form.MaximizeBox = $false");
+      L.push("$form.MinimizeBox = $false");
+      L.push("$form.ControlBox = $false");
+      L.push("$lbl = New-Object Windows.Forms.Label");
+      L.push("$lbl.Text = 'Updating NEXORA, please wait...'");
+      L.push("$lbl.Dock = 'Fill'");
+      L.push("$lbl.TextAlign = 'MiddleCenter'");
+      L.push("$bar = New-Object Windows.Forms.ProgressBar");
+      L.push("$bar.Style = 'Marquee'");
+      L.push("$bar.Dock = 'Bottom'");
+      L.push("$bar.Height = 18");
+      L.push("$form.Controls.Add($lbl)");
+      L.push("$form.Controls.Add($bar)");
+      L.push("$form.Show() | Out-Null; Pump");
+      L.push("function Fail($m) { Log('FAIL: ' + $m); $lbl.Text = $m; Pump; Start-Sleep -Seconds 8; $form.Close() }");
+      L.push("Log('applier start dest=' + $dest)");
       L.push("try {");
+      // Unpacking already happened in the background while the user read the
+      // "downloaded" message, so restart only has to copy files. If that
+      // background unpack did not finish, wait for it and fall back to
+      // unpacking here so the update still works.
+      L.push("  $wt = 0");
+      L.push("  if (Test-Path $lock) { $lbl.Text = 'Finishing unpacking...'; Pump }");
+      L.push("  while ((Test-Path $lock) -and (-not (Test-Path $ready)) -and ($wt -lt 240)) { Start-Sleep -Milliseconds 500; $wt++; Pump }");
+      L.push("  if (-not (Test-Path $ready)) {");
       L.push("  if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }");
       L.push("  New-Item -ItemType Directory -Path $stage -Force | Out-Null");
       L.push("  Say('Extracting update...')");
@@ -2879,6 +3336,8 @@ app.whenReady().then(async () => {
       L.push("    }");
       L.push("    $za.Dispose()");
       L.push("  } finally { $fs.Dispose() }");
+      L.push("  Set-Content -Path $ready -Value 'ok' -Encoding ASCII");
+      L.push("  }");
       L.push("  Say('Verifying files...')");
       L.push("  $c1 = Join-Path $stage 'NEXORA Browser\\NEXORA-win32-x64\\NEXORA.exe'");
       L.push("  $c2 = Join-Path $stage 'NEXORA-win32-x64\\NEXORA.exe'");
@@ -2886,52 +3345,136 @@ app.whenReady().then(async () => {
       L.push("  if (-not $src -or -not (Test-Path (Join-Path $dest 'NEXORA.exe'))) { Fail('Update files look wrong - browser untouched.'); return }");
       L.push("  Say('Waiting for NEXORA to close...')");
       L.push("  $tries = 0");
-      L.push("  while ((Get-Process -Id $wantPid -ErrorAction SilentlyContinue) -and ($tries -lt 120)) { Start-Sleep -Milliseconds 500; $tries++; if (($tries % 40) -eq 0) { Log('still waiting...') } }");
-      L.push("  Log('kill leftovers')");
-      L.push("  Get-Process NEXORA -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue");
-      L.push("  Start-Sleep -Seconds 2");
-      L.push("  Log('robocopy start')");
-      L.push("  Say('Installing files...')");
-      L.push("  robocopy \"$src\" \"$dest\" /E /R:5 /W:2 /NFL /NDL /NJH /NJS");
-      L.push("  if ($LASTEXITCODE -ge 8) { Fail('Files are locked - browser untouched. Close NEXORA fully and retry.'); return }");
-      L.push("  Say('Starting NEXORA...')");
+      // The app now exits in well under a second (see _nxQuitForUpdate), so
+      // never linger here for a full minute: after 10s just force-stop what is
+      // left of NEXORA and install anyway.
+      L.push("  while ((Get-Process -Id $wantPid -ErrorAction SilentlyContinue) -and ($tries -lt 40)) { Start-Sleep -Milliseconds 250; $tries++; Pump }");
+      // Kill EVERY NEXORA process and wait until they are really gone before
+      // copying: a single surviving child (crashpad/GPU) keeps NEXORA.exe and
+      // its DLLs locked, robocopy then fails and the update silently does
+      // nothing.
+      L.push("  $kt = 0");
+      L.push("  while ((@(Get-Process NEXORA -ErrorAction SilentlyContinue).Count -gt 0) -and ($kt -lt 40)) {");
+      L.push("    Get-Process NEXORA -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue");
+      L.push("    Start-Sleep -Milliseconds 250; $kt++; Pump");
+      L.push("  }");
+      L.push("  Log('processes stopped after ' + $kt + ' tries; remaining=' + @(Get-Process NEXORA -ErrorAction SilentlyContinue).Count)");
+      L.push("  Start-Sleep -Milliseconds 500");
+      L.push("  $lbl.Text = 'Installing files...'; Pump");
+      L.push("  $rc = 1");
+      L.push("  for ($attempt = 0; $attempt -lt 3; $attempt++) {");
+      L.push("    robocopy \"$src\" \"$dest\" /E /MT:16 /R:1 /W:1 /NP /NFL /NDL /NJH /NJS");
+      L.push("    $rc = $LASTEXITCODE");
+      L.push("    Log('robocopy attempt ' + ($attempt + 1) + ' rc=' + $rc)");
+      L.push("    if ($rc -lt 8) { break }");
+      L.push("    Start-Sleep -Milliseconds 900; Pump");
+      L.push("  }");
+      L.push("  if ($rc -ge 8) { Fail('Files are locked - browser untouched. Close NEXORA fully and retry.'); return }");
+      L.push("  $lbl.Text = 'Starting NEXORA...'; Pump");
       L.push("  Start-Process (Join-Path $dest 'NEXORA.exe') '--no-sandbox'");
+      L.push("  Log('done, relaunched')");
       L.push("  Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue");
       L.push("  Remove-Item -Force $zip -ErrorAction SilentlyContinue");
       L.push("  Log('applier done')");
       L.push("} catch { Fail('Update failed - your browser is untouched.') }");
       fs.writeFileSync(psPath, L.join('\n'));
-      return { ok: true, ps: psPath, version: String((rel && rel.tag_name) || '').replace(/^v/i, '') };
+      // Start unpacking right now (hidden) so the restart click is quick.
+      // The lock file tells the restart script that unpacking is in progress.
+      var E = [];
+      E.push("$ErrorActionPreference = 'Stop'");
+      E.push("$zip = '" + psQ(zipPath) + "'");
+      E.push("$stage = Join-Path $env:TEMP 'nxu'");
+      E.push("$lock = Join-Path $env:TEMP 'nxu-extract.lock'");
+      E.push("$ready = Join-Path $stage 'ready.txt'");
+      E.push("try {");
+      E.push("  Set-Content -Path $lock -Value 'x' -Encoding ASCII");
+      E.push("  if (-not (Test-Path $zip)) { Remove-Item -Force $lock -ErrorAction SilentlyContinue; exit 0 }");
+      E.push("  if (Test-Path $stage) { Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue }");
+      E.push("  New-Item -ItemType Directory -Path $stage -Force | Out-Null");
+      E.push("  Add-Type -AssemblyName System.IO.Compression.FileSystem");
+      E.push("  Add-Type -AssemblyName System.IO.Compression");
+      E.push("  $fs = [System.IO.File]::OpenRead($zip)");
+      E.push("  try {");
+      E.push("    $za = New-Object System.IO.Compression.ZipArchive($fs)");
+      E.push("    foreach ($e in $za.Entries) {");
+      E.push("      $rel = ($e.FullName -replace '/', '\\')");
+      E.push("      if (-not $rel) { continue }");
+      E.push("      $target = '\\\\?\\' + (Join-Path $stage $rel)");
+      E.push("      if ($e.Name -eq '') { [System.IO.Directory]::CreateDirectory($target) | Out-Null; continue }");
+      E.push("      [System.IO.Directory]::CreateDirectory((Split-Path $target)) | Out-Null");
+      E.push("      [System.IO.Compression.ZipFileExtensions]::ExtractToFile($e, $target, $true)");
+      E.push("    }");
+      E.push("    $za.Dispose()");
+      E.push("  } finally { $fs.Dispose() }");
+      E.push("  Set-Content -Path $ready -Value 'ok' -Encoding ASCII");
+      E.push("  Remove-Item -Force $lock -ErrorAction SilentlyContinue");
+      E.push("  Remove-Item -Force $zip -ErrorAction SilentlyContinue");
+      E.push("} catch {");
+      E.push("  Remove-Item -Force $lock -ErrorAction SilentlyContinue");
+      E.push("  if (Test-Path $stage) { Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue }");
+      E.push("  exit 1");
+      E.push("}");
+      try {
+        var exPath = path.join(tmpDir, 'extract-update.ps1');
+        fs.writeFileSync(exPath, E.join('\n'));
+        try { fs.writeFileSync(path.join(os.tmpdir(), 'nxu-extract.lock'), 'x'); } catch(e) {}
+        // NOTE: never pass detached:true here. On Windows a DETACHED
+        // powershell.exe child dies instantly (exit 0, script never runs),
+        // which silently disabled the whole updater. A plain hidden child
+        // survives our exit just fine.
+        var exChild = spawn('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', exPath], { stdio: 'ignore', windowsHide: true });
+        try { exChild.unref(); } catch(e) {}
+      } catch(e) { try { fs.unlinkSync(path.join(os.tmpdir(), 'nxu-extract.lock')); } catch(e2) {} }
+      return { ok: true, ps: psPath, version: String((rel && rel.tag_name) || (payload && payload.version) || '').replace(/^v/i, '') };
     } catch(e) { return { ok: false, error: String((e && e.message) || e) }; }
   });
+  // Definitive quit used only while installing an update. app.quit() is not
+  // enough: the page installs a beforeunload handler that calls
+  // preventDefault(), which silently cancels Electron's quit sequence, so the
+  // window stayed open on "Restarting..." forever. Destroying the windows first
+  // bypasses beforeunload, and app.exit() guarantees the process is gone so the
+  // updater never has to wait for us.
+  function _nxQuitForUpdate() {
+    _saveAcknowledged = true;
+    var wins = [];
+    try { wins = BrowserWindow.getAllWindows() || []; } catch(e) { wins = []; }
+    for (var i = 0; i < wins.length; i++) {
+      try { if (wins[i] && !wins[i].isDestroyed()) wins[i].webContents.send('before-quit'); } catch(e) {}
+    }
+    for (var j = 0; j < wins.length; j++) {
+      try { if (wins[j] && !wins[j].isDestroyed()) wins[j].destroy(); } catch(e) {}
+    }
+    try { stopBackend(); } catch(e) {}
+    setTimeout(function() { try { app.exit(0); } catch(e) { try { process.exit(0); } catch(e2) {} } }, 1400);
+  }
+  // Starts the installer so that it OUTLIVES this process.
+  // Anything we spawn normally (with or without detached:true) is a child of
+  // this process and is killed the moment the browser exits - that is why
+  // "Restart to update" used to do nothing at all. A process created through
+  // WMI is parented to WmiPrvSE instead, so it keeps running after we quit.
+  // (A detached:true powershell additionally exits instantly on Windows.)
+  // Returns true when the installer is confirmed to be running.
+  function _nxLaunchInstaller(ps) {
+    var cmd = 'powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + ps + '"';
+    try {
+      var wmi = "Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine='" + String(cmd).split("'").join("''") + "'}";
+      require('child_process').execFileSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', wmi], { windowsHide: true, stdio: 'ignore', timeout: 20000 });
+      return true;
+    } catch(e) {
+      // WMI unavailable / blocked: fall back to a plain hidden child.
+      try {
+        var child = spawn('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', ps], { stdio: 'ignore', windowsHide: true });
+        try { child.on('error', function() {}); child.unref(); } catch(e2) {}
+        return false;
+      } catch(e3) { return false; }
+    }
+  }
   ipcMain.handle('update-restart-apply', async function(event, payload) {
     try {
       var ps = payload && payload.ps;
-      if (!ps || !fs.existsSync(ps)) return { ok: false, error: 'no-script' };
-      var applyLog = path.join(os.tmpdir(), 'nexora-update', 'update-apply.log');
-      var spawnErr = null, exitedCode = null, child = null;
-      // NOTE: intentionally NOT detached and NOT hidden. A console-less
-      // detached powershell dies at startup; with its own (minimized)
-      // console the applier is independent and outlives our quit, which the
-      // overlay requires. unref lets us exit without waiting for it.
-      try {
-        child = spawn('powershell.exe', ['-NoProfile', '-WindowStyle', 'Minimized', '-ExecutionPolicy', 'Bypass', '-File', ps], { stdio: 'ignore' });
-      } catch (e) { return { ok: false, error: 'spawn: ' + String((e && e.message) || e) }; }
-      child.on('error', function(e) { spawnErr = e; });
-      child.on('exit', function(c) { exitedCode = c; });
-      // Grace period: the applier must still be running (extracting) after a
-      // few seconds. If it died instantly, DO NOT quit the browser — report
-      // the log tail so the failure is visible instead of silent.
-      await new Promise(function(r) { setTimeout(r, 5000); });
-      if (spawnErr || exitedCode !== null) {
-        var tail = '';
-        try { tail = fs.readFileSync(applyLog, 'utf8').split(/\r?\n/).filter(Boolean).slice(-4).join(' | '); } catch (e) {}
-        var msg = spawnErr ? String((spawnErr && spawnErr.message) || spawnErr) : ('applier exited early (code ' + exitedCode + ')');
-        if (tail) msg += ' :: ' + tail;
-        return { ok: false, error: msg };
-      }
-      try { child.unref(); } catch (e) {}
-      setTimeout(function() { try { app.quit(); } catch (e) {} }, 800);
+      if (!ps || !fs.existsSync(ps)) return { ok: false };
+      _nxLaunchInstaller(ps);
+      setTimeout(_nxQuitForUpdate, 300);
       return { ok: true };
     } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
   });
@@ -3028,7 +3571,6 @@ app.whenReady().then(async () => {
   try {
     (function() {
       var src;
-      try { src = require('@ffmpeg-installer/ffmpeg').path; } catch(e) {}
       if (!src) {
         var local = path.join(__dirname, 'bin', 'ffmpeg.exe');
         if (fs.existsSync(local)) src = local;
@@ -5218,24 +5760,59 @@ contents.setUserAgent(getUAForURL((contents.getURL && contents.getURL()) || ''))
       contents.on('audio-muted', (e, muted) => _diag('audio-muted', 'muted=' + !!muted));
     }
 
+    // A guest renderer died. Report WHICH webContents died (id + last URL) so the
+    // UI can recreate that tab only. The old event carried no id, so the renderer
+    // had to guess: it recreated whatever page was visible, which reloaded the
+    // user's active tab and left the crashed background tab dead.
+    function _reportGuestCrash(reason, details) {
+      if (type !== 'webview') return;
+      try {
+        // Both 'crashed' and 'render-process-gone' fire for the same death.
+        var now = Date.now();
+        if (contents._neoCrashAt && now - contents._neoCrashAt < 3000) return;
+        contents._neoCrashAt = now;
+        var win = BrowserWindow.getAllWindows().find((w) => !w.isDestroyed());
+        if (!win) return;
+        var info = {
+          wcId: contents.id,
+          url: contents._neoLastUrl || '',
+          reason: reason || 'crashed',
+          exitCode: (details && details.exitCode) || 0,
+        };
+        contents.__nraDead = true;
+        if (_nra) {
+          // Diagnostics only — recovery below stays on the proven renderer path.
+          _nra.report({
+            type: 'tab-crashed',
+            at: now,
+            tabId: String(info.wcId),
+            url: info.url,
+            reason: info.reason,
+            exitCode: info.exitCode,
+          });
+        }
+        win.webContents.send('webview-recover', info);
+        console.log('[CRASH] guest renderer gone wcId=' + info.wcId + ' reason=' + info.reason +
+                    ' url=' + String(info.url).split('?')[0]);
+      } catch (err) {}
+    }
     contents.on('render-process-gone', (e, details) => {
-      if (type === 'webview' && details && details.reason && details.reason !== 'clean-exit') {
-        // Tell the renderer to recreate the webview so the user never stares at a
-        // dead page. Pass the DEAD webContents id so the renderer only recovers
-        // the visible tab — a pooled background guest crashing must never reload
-        // the healthy page the user is looking at.
-        try {
-          const win = BrowserWindow.getAllWindows().find((w) => !w.isDestroyed());
-          if (win) win.webContents.send('webview-recover', contents.id);
-        } catch (err) {}
+      if (!details || details.reason === 'clean-exit') return;
+      _reportGuestCrash(details.reason, details);
+    });
+    contents.on('crashed', () => _reportGuestCrash('crashed', null));
+    // Unresponsive is NOT a crash: the page may recover on its own. Record it for Sentinel
+    // and let the existing renderer logic decide; the core never kills a page from a guess.
+    contents.on('unresponsive', () => {
+      contents.__nraUnresponsive = true;
+      if (_nra) {
+        _nra.report({ type: 'tab-unresponsive', at: Date.now(), tabId: String(contents.id), url: contents._neoLastUrl || '' });
       }
     });
-    contents.on('crashed', () => {
-      if (type === 'webview') {
-        try {
-          const win = BrowserWindow.getAllWindows().find((w) => !w.isDestroyed());
-          if (win) win.webContents.send('webview-recover', contents.id);
-        } catch (err) {}
+    contents.on('responsive', () => {
+      contents.__nraUnresponsive = false;
+      if (_nra) {
+        _nra.report({ type: 'tab-responsive', at: Date.now(), tabId: String(contents.id) });
       }
     });
 
