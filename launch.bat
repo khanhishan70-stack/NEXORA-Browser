@@ -5,15 +5,38 @@ cd /d "%~dp0"
 REM ============================================================
 REM  NEXORA BROWSER - ONE-CLICK LAUNCHER
 REM  Works from ANY folder (Desktop, Downloads, USB, any drive).
-REM  Starts:  1) AI backend venv (one time)  2) Optional Ollama
+REM  Starts:  1) AI backend (bundled exe, else a venv)  2) Optional Ollama
 REM           3) NEXORA Browser (the app starts the backend itself)
 REM ============================================================
+
+REM ---- Already open? Never start a second copy (two copies fight over the
+REM AI backend and flash consoles in a loop). Windowless leftovers are
+REM cleared so a fresh launch always starts clean.
+tasklist /V /FI "IMAGENAME eq NEXORA.exe" 2>nul | findstr /c:"NEXORA Browser" >nul
+if %ERRORLEVEL% EQU 0 (
+  echo NEXORA Browser is already running - use the open window.
+  echo If you see no window, end NEXORA in Task Manager and run this again.
+  endlocal
+  goto :eof
+)
+taskkill /F /IM NEXORA.exe >nul 2>&1
+taskkill /F /IM electron.exe >nul 2>&1
 
 echo ============================================
 echo   NEXORA Browser - starting up
 echo   Folder: %~dp0
 echo ============================================
 echo.
+
+REM ---- Carry over an old install's data (new folder, first run only) ----
+if exist "ai UI DESIGN\backend\.env" goto migrate_done
+if exist "ai UI DESIGN\backend\neo_accounts" goto migrate_done
+if exist "ai UI DESIGN\backend\memory" goto migrate_done
+set CURDIR=%~dp0
+if "%CURDIR:~-1%"=="\" set CURDIR=%CURDIR:~0,-1%
+call :migrate_from "%USERPROFILE%\Downloads\NEXORA-Browser-Windows-x64\NEXORA Browser"
+for /d %%D in ("%~dp0..\NEXORA*") do call :migrate_from "%%D"
+:migrate_done
 
 REM ---- Find the browser exe wherever it ended up ----
 set "APPEXE="
@@ -193,4 +216,19 @@ if exist "C:\Program Files\Python313\python.exe" set PYBIN=C:\Program Files\Pyth
 if exist "C:\Program Files\Python312\python.exe" set PYBIN=C:\Program Files\Python312\python.exe
 if exist "C:\Program Files (x86)\Python313\python.exe" set PYBIN=C:\Program Files (x86)\Python313\python.exe
 :findpy_done
+exit /b 0
+
+REM ---- :migrate_from "folder" -> copies old user data in (never overwrites) ----
+:migrate_from
+set MIGSRC=%~1
+if not defined MIGSRC exit /b 0
+if /i "%MIGSRC%"=="%CURDIR%" exit /b 0
+set MIGBACK=%MIGSRC%\ai UI DESIGN\backend
+if not exist "%MIGBACK%\.env" if not exist "%MIGBACK%\neo_accounts" if not exist "%MIGBACK%\memory" exit /b 0
+echo    Found your previous install, carrying over your data...
+if not exist "ai UI DESIGN\backend\.env" if exist "%MIGBACK%\.env" copy /y "%MIGBACK%\.env" "ai UI DESIGN\backend\.env" >nul
+for %%F in (neo_accounts memory vault documents rag_docs generated_code editor_assets) do (
+  if not exist "ai UI DESIGN\backend\%%F" if exist "%MIGBACK%\%%F" xcopy /e /i /y /q "%MIGBACK%\%%F" "ai UI DESIGN\backend\%%F" >nul
+)
+echo    Done - accounts, keys, memory and documents carried over.
 exit /b 0
