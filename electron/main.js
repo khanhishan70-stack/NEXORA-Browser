@@ -144,6 +144,12 @@ app.commandLine.appendSwitch('enable-blink-features', 'SharedArrayBuffer');
 // NOTE: do NOT set widevine-cdm-path/widevine-cdm-version switches here — they conflict with ECS.
 
 var _crashLogPath = null;
+
+// ===== RESILIENCE CORE (NRA) =====
+// Optional: null when core/dist has not been built. Nothing in the browser depends on it,
+// so a missing build degrades to the existing crash handling instead of breaking startup.
+var _nra = null;
+var _nraActiveWcId = 0;
 function getCrashLogPath() {
   if (!_crashLogPath) {
     try { _crashLogPath = path.join(app.getPath('userData'), 'crash.log'); } catch(e) {
@@ -287,7 +293,12 @@ function resolveBackendDir() {
   ];
   // Prefer a copy whose venv can actually import Flask: a venv-less copy (the
   // shipped ZIP) can only crash-loop, while another copy on this PC may work.
-  const _ready = candidates.filter(function(c) { return fs.existsSync(path.join(c, 'app.py')) && _backendPythonWorks(path.join(c, 'venv', 'Scripts', 'python.exe')); });
+  const _bundled = (c) => fs.existsSync(path.join(c, 'backend-bin', 'nexo-backend.exe'));
+  const _ready = candidates.filter(function(c) {
+    if (!fs.existsSync(path.join(c, 'app.py'))) return false;
+    // A bundled backend needs neither Python nor a venv, so it always counts as ready.
+    return _bundled(c) || _backendPythonWorks(path.join(c, 'venv', 'Scripts', 'python.exe'));
+  });
   if (_ready.length) { console.log('[Backend] Found (venv ready) at', _ready[0]); return _ready[0]; }
   for (const c of candidates) {
     const appPy = path.join(c, 'app.py');
@@ -298,6 +309,13 @@ function resolveBackendDir() {
   return path.resolve(__dirname, '..', 'ai UI DESIGN', 'backend');
 }
 const BACKEND_DIR = resolveBackendDir();
+// PyInstaller build of the backend. When present it is used instead of Python, so a user's
+// PC needs no Python install, no pip and no venv - the main reason a fresh download used to
+// open with "AI backend OFF". Built by build_backend.ps1.
+const BUNDLED_BACKEND_EXE = path.join(BACKEND_DIR, 'backend-bin', 'nexo-backend.exe');
+function _hasBundledBackend() {
+  try { return fs.existsSync(BUNDLED_BACKEND_EXE); } catch (e) { return false; }
+}
 const BACKEND_PORT = 5000;
 let backendProcess = null;
 let _backendQuitting = false;
@@ -400,34 +418,38 @@ function startBackend() {
     if (!_backendWatchdogOn) { _backendWatchdogOn = true; setInterval(_backendWatchdog, 20000); }
     // Keep the offline AI warm in parallel — backend health poll gives it time to boot.
     startOllama();
-    // Find Python in the venv
-    const pyPaths = [
-      path.join(BACKEND_DIR, 'venv', 'Scripts', 'python.exe'),
-      path.join(BACKEND_DIR, '..', '.venv', 'Scripts', 'python.exe'),
-      path.join(BACKEND_DIR, '.venv', 'Scripts', 'python.exe'),
-      'python',
-      'python3',
-    ];
-    let pythonExe = null;
-    for (const p of pyPaths) {
-      if (p === 'python' || p === 'python3') { continue; }
-      if (fs.existsSync(p)) { if (_backendPythonWorks(p)) { pythonExe = p; break; } }
-    }
-    if (!pythonExe) { _ensureBackendVenv(BACKEND_DIR); pythonExe = 'python'; }
-
+    const bundled = _hasBundledBackend();
     const appPy = path.join(BACKEND_DIR, 'app.py');
-    if (!fs.existsSync(appPy)) {
-      console.warn('[Backend] app.py not found at', appPy);
-      resolve();
-      return;
+    let pythonExe = null;
+    if (!bundled) {
+      // Find Python in the venv
+      const pyPaths = [
+        path.join(BACKEND_DIR, 'venv', 'Scripts', 'python.exe'),
+        path.join(BACKEND_DIR, '..', '.venv', 'Scripts', 'python.exe'),
+        path.join(BACKEND_DIR, '.venv', 'Scripts', 'python.exe'),
+        'python',
+        'python3',
+      ];
+      for (const p of pyPaths) {
+        if (p === 'python' || p === 'python3') { continue; }
+        if (fs.existsSync(p)) { if (_backendPythonWorks(p)) { pythonExe = p; break; } }
+      }
+      if (!pythonExe) { _ensureBackendVenv(BACKEND_DIR); pythonExe = 'python'; }
+      if (!fs.existsSync(appPy)) {
+        console.warn('[Backend] app.py not found at', appPy);
+        resolve();
+        return;
+      }
     }
 
     // Free the port from any stale/orphaned backend so THIS launch's fresh code binds.
     _killStaleBackend('pre-launch');
     const wait = () => {
       _backendStartedAt = Date.now();
-      console.log('[Backend] Starting:', pythonExe, appPy);
-      backendProcess = spawn(pythonExe, [appPy], {
+      const cmd = bundled ? BUNDLED_BACKEND_EXE : pythonExe;
+      const args = bundled ? [] : [appPy];
+      console.log('[Backend] Starting:', cmd, args.join(' ') + (bundled ? ' (bundled backend, no Python needed)' : ''));
+      backendProcess = spawn(cmd, args, {
         cwd: BACKEND_DIR,
         stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: true,
@@ -1494,8 +1516,52 @@ async function loadAllExtensions() {
   }
 }
 
+// ===== RESILIENCE CORE (NRA): process-level failures =====
+// Electron's supported hook for GPU/utility process deaths. A GPU crash is recorded and
+// reported; Chromium owns the restart, so the core never pretends to "recover" it.
+app.on('child-process-gone', (event, details) => {
+  if (!_nra || !details) return;
+  try {
+    if (details.type === 'GPU') {
+      console.log('[NRA] GPU process gone: ' + details.reason);
+      _nra.report({ type: 'gpu-crashed', at: Date.now(), reason: details.reason || 'crashed' });
+    } else {
+      _nra.report({
+        type: 'child-process-gone',
+        at: Date.now(),
+        processType: details.type,
+        reason: details.reason || 'crashed',
+        exitCode: details.exitCode || 0,
+      });
+    }
+  } catch (e) {}
+});
+
 app.whenReady().then(async () => {
   await loadAllExtensions();
+  // ===== RESILIENCE CORE (NRA) =====
+  try {
+    const nraHost = require('./core-host/nra');
+    _nra = nraHost.startResilienceCore({
+      app,
+      webContents,
+      powerMonitor,
+      userDataDir: app.getPath('userData'),
+      activeWcId: () => _nraActiveWcId,
+      send: (channel, payload) => {
+        const w = BrowserWindow.getAllWindows().find((x) => !x.isDestroyed());
+        if (!w) return;
+        try { w.webContents.send(channel, payload); } catch (e) {}
+      },
+    });
+    ipcMain.handle('nra:snapshot', async () => (_nra ? await _nra.core.snapshot() : null));
+    ipcMain.handle('nra:incidents', async (e, limit) =>
+      (_nra ? _nra.core.incidents(Math.min(Number(limit) || 25, 100)) : []));
+    ipcMain.handle('nra:recoveries', async () => (_nra ? _nra.core.recentRecoveries() : []));
+    ipcMain.on('nra:active-tab', (e, wcId) => { _nraActiveWcId = Number(wcId) || 0; });
+  } catch (err) {
+    console.warn('[NRA] core unavailable:', err && err.message);
+  }
   // Register neo:// protocol for serving downloaded files
   protocol.handle('neo', (request) => {
     var fileName = decodeURIComponent(request.url.replace(/^neo:\/\//, ''));
@@ -4749,21 +4815,59 @@ contents.setUserAgent(getUAForURL((contents.getURL && contents.getURL()) || ''))
       contents.on('audio-muted', (e, muted) => _diag('audio-muted', 'muted=' + !!muted));
     }
 
+    // A guest renderer died. Report WHICH webContents died (id + last URL) so the
+    // UI can recreate that tab only. The old event carried no id, so the renderer
+    // had to guess: it recreated whatever page was visible, which reloaded the
+    // user's active tab and left the crashed background tab dead.
+    function _reportGuestCrash(reason, details) {
+      if (type !== 'webview') return;
+      try {
+        // Both 'crashed' and 'render-process-gone' fire for the same death.
+        var now = Date.now();
+        if (contents._neoCrashAt && now - contents._neoCrashAt < 3000) return;
+        contents._neoCrashAt = now;
+        var win = BrowserWindow.getAllWindows().find((w) => !w.isDestroyed());
+        if (!win) return;
+        var info = {
+          wcId: contents.id,
+          url: contents._neoLastUrl || '',
+          reason: reason || 'crashed',
+          exitCode: (details && details.exitCode) || 0,
+        };
+        contents.__nraDead = true;
+        if (_nra) {
+          // Diagnostics only — recovery below stays on the proven renderer path.
+          _nra.report({
+            type: 'tab-crashed',
+            at: now,
+            tabId: String(info.wcId),
+            url: info.url,
+            reason: info.reason,
+            exitCode: info.exitCode,
+          });
+        }
+        win.webContents.send('webview-recover', info);
+        console.log('[CRASH] guest renderer gone wcId=' + info.wcId + ' reason=' + info.reason +
+                    ' url=' + String(info.url).split('?')[0]);
+      } catch (err) {}
+    }
     contents.on('render-process-gone', (e, details) => {
-      if (type === 'webview' && details && details.reason && details.reason !== 'clean-exit') {
-        // Tell the renderer to recreate the webview so the user never stares at a dead page.
-        try {
-          const win = BrowserWindow.getAllWindows().find((w) => !w.isDestroyed());
-          if (win) win.webContents.send('webview-recover');
-        } catch (err) {}
+      if (!details || details.reason === 'clean-exit') return;
+      _reportGuestCrash(details.reason, details);
+    });
+    contents.on('crashed', () => _reportGuestCrash('crashed', null));
+    // Unresponsive is NOT a crash: the page may recover on its own. Record it for Sentinel
+    // and let the existing renderer logic decide; the core never kills a page from a guess.
+    contents.on('unresponsive', () => {
+      contents.__nraUnresponsive = true;
+      if (_nra) {
+        _nra.report({ type: 'tab-unresponsive', at: Date.now(), tabId: String(contents.id), url: contents._neoLastUrl || '' });
       }
     });
-    contents.on('crashed', () => {
-      if (type === 'webview') {
-        try {
-          const win = BrowserWindow.getAllWindows().find((w) => !w.isDestroyed());
-          if (win) win.webContents.send('webview-recover');
-        } catch (err) {}
+    contents.on('responsive', () => {
+      contents.__nraUnresponsive = false;
+      if (_nra) {
+        _nra.report({ type: 'tab-responsive', at: Date.now(), tabId: String(contents.id) });
       }
     });
 

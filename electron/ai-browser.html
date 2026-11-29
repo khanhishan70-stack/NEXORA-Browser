@@ -15298,9 +15298,23 @@
     if (siteWebview) try { fn(siteWebview); } catch(e) {}
   }
   function _applyAllListeners(wv) {
+    // Remember the guest's webContents id on the element itself. After a crash the
+    // live WebContents may be gone, but recovery still has to map the dead guest
+    // back to its TAB (see _tabIdxForWcId).
+    try { wv._wcId = wv.getWebContentsId(); } catch(e) {}
     for (var i = 0; i < _listenerRegistrations.length; i++) {
       try { _listenerRegistrations[i](wv); } catch(e) { console.warn('[Listener] reg error:', e.message); }
     }
+    // A guest that navigated before these listeners existed still has to tell its
+    // tab what it is showing, otherwise that tab has no URL to come back to.
+    try {
+      var _u = wv.getURL();
+      var _ti = (wv._tabIdx != null) ? wv._tabIdx : -1;
+      if (_u && _ti >= 0 && state.tabs[_ti] && !state.tabs[_ti].url) {
+        state.tabs[_ti].url = _u;
+        state.tabs[_ti].lastUrl = _u;
+      }
+    } catch(e) {}
   }
 
   // ===== PER-TAB WEBVIEW KEEP-ALIVE POOL =====
@@ -15355,6 +15369,7 @@
       _tabWvs[idx] = wv;
     }
     if (url && wv.getAttribute('src') !== url) { try { wv.src = url; } catch(e) {} }
+    if (url && state.tabs[idx] && !state.tabs[idx].url) { state.tabs[idx].url = url; state.tabs[idx].lastUrl = url; }
     // SPLIT VIEW: a newly created background webview must not show as a 3rd pane.
     if (_neoSplit && _neoSplit.active && wv !== _tabWvs[_neoSplit.aIdx] && wv !== _tabWvs[_neoSplit.bIdx]) {
       try { wv.style.display = 'none'; } catch(e) {}
@@ -15382,6 +15397,8 @@
     } catch(e) {}
     siteWebview = wv;
     wv._tabIdx = idx;
+    // Tell the resilience core which renderer is visible (APEX must never throttle it).
+    try { if (window.electronAPI && window.electronAPI.nraActive) window.electronAPI.nraActive(wv.getWebContentsId()); } catch(e) {}
     _tabWvOrder = _tabWvOrder.filter(function(i) { return i !== idx; });
     _tabWvOrder.push(idx);
     if (_navRevealTimer) { clearTimeout(_navRevealTimer); _navRevealTimer = null; }
@@ -15793,13 +15810,106 @@
     _paintCheckTimer = setTimeout(runPaintCheck, 5000);
   }
 
-  // Main process notifies us when a webview guest renderer died; recover the page.
+  // ===== PER-TAB CRASH RECOVERY =====
+  // Main sends { wcId, url, reason } for the guest that actually died. The old
+  // handler ignored that and always recreated the VISIBLE webview, so a crashed
+  // background tab stayed dead while the active tab was needlessly reloaded.
+  var _tabRecovery = {};               // tab index -> { count, firstAt }
+  var _TAB_RECOVER_MAX = 3;            // attempts per tab per window, then stop
+  var _TAB_RECOVER_WINDOW = 10 * 60 * 1000;
+
+  function _tabIdxForWcId(wcId) {
+    if (!wcId) return -1;
+    for (var k in _tabWvs) {
+      var wv = _tabWvs[k];
+      if (!wv) continue;
+      var id = -1;
+      if (wv._wcId) id = wv._wcId;
+      else { try { id = wv.getWebContentsId(); } catch(e) {} }
+      if (id === wcId) return parseInt(k, 10);
+    }
+    return -1;
+  }
+  function _tabIdxForUrl(url) {
+    if (!url) return -1;
+    for (var i = 0; i < state.tabs.length; i++) {
+      var t = state.tabs[i];
+      if (!t) continue;
+      if (t.url === url || t.lastUrl === url) return i;
+    }
+    return -1;
+  }
+  function _recoveryAllowed(idx) {
+    var now = Date.now();
+    var g = _tabRecovery[idx];
+    if (!g || now - g.firstAt > _TAB_RECOVER_WINDOW) g = { count: 0, firstAt: now };
+    g.count++;
+    _tabRecovery[idx] = g;
+    return g.count <= _TAB_RECOVER_MAX;
+  }
+  // Rebuild one crashed tab's guest. Active tabs are revealed again; background
+  // tabs are rebuilt hidden so the page the user is reading is never touched.
+  function _rebuildTabWebview(idx, url) {
+    var oldEl = _tabWvs[idx] || null;
+    var targetUrl = url || '';
+    if (!targetUrl && oldEl) { try { targetUrl = oldEl.getURL(); } catch(e) {} }
+    if (!targetUrl && state.tabs[idx]) targetUrl = state.tabs[idx].url || '';
+    if (!targetUrl || /^(about:blank|data:)/.test(targetUrl)) return null;
+    var active = (idx === state.activeIdx);
+    if (active && oldEl === siteWebview) {
+      _beatPollPendingResume = !!_beatWvInterval;
+      try { if (_beatWvInterval) { clearInterval(_beatWvInterval); _beatWvInterval = null; } } catch(e) {}
+    }
+    var wv = _createWebviewEl();
+    wv._tabIdx = idx;
+    if (!active) wv.style.display = 'none';
+    var onReady = function() {
+      try { wv.removeEventListener('dom-ready', onReady); } catch(e) {}
+      try { _applyAllListeners(wv); } catch(e) { console.warn('[RECOVER] listener attach error', e); }
+    };
+    wv.addEventListener('dom-ready', onReady);
+    if (oldEl) { try { oldEl.remove(); } catch(e) {} }
+    webviewContainer.appendChild(wv);
+    _tabWvs[idx] = wv;
+    _tabWvOrder = _tabWvOrder.filter(function(i) { return i !== idx; });
+    _tabWvOrder.push(idx);
+    if (active) {
+      wv.id = 'siteWebview';
+      siteWebview = wv;
+      _webviewReady = false;
+      try { webviewContainer.classList.remove('hidden'); webviewContainer.style.display = ''; } catch(e) {}
+      if (typeof _applyWebviewLayout === 'function') _applyWebviewLayout();
+      try { if (window.electronAPI && window.electronAPI.kickCompositor) window.electronAPI.kickCompositor(); } catch(e) {}
+    }
+    try { wv.src = targetUrl; } catch(e) {}
+    if (state.tabs[idx] && !state.tabs[idx].url) state.tabs[idx].url = targetUrl;
+    return wv;
+  }
   if (window.electronAPI && window.electronAPI.onWebviewRecover) {
-    window.electronAPI.onWebviewRecover(function() {
-      var url = '';
-      try { url = siteWebview && siteWebview.getURL(); } catch(e) {}
-      console.warn('[PAINT] guest renderer died -> recovering');
-      recoverWebview(url);
+    window.electronAPI.onWebviewRecover(function(info) {
+      info = info || {};
+      var idx = _tabIdxForWcId(info.wcId);
+      if (idx < 0) idx = _tabIdxForUrl(info.url);
+      if (idx < 0 || idx >= state.tabs.length) {
+        // Unknown guest (its tab was closed, or it was already evicted): nothing
+        // to recreate. Never fall back to reloading the active tab.
+        console.warn('[RECOVER] crash of unknown guest wcId=' + info.wcId + ' url=' + String(info.url).slice(0, 90) + ' -> ignored');
+        return;
+      }
+      var isActive = (idx === state.activeIdx);
+      var dead = _tabWvs[idx] || null;
+      var targetUrl = info.url || '';
+      if (!targetUrl && dead) { try { targetUrl = dead.getURL(); } catch(e) {} }
+      if (!targetUrl && state.tabs[idx]) targetUrl = state.tabs[idx].url || '';
+      console.warn('[RECOVER] guest died idx=' + idx + ' wcId=' + info.wcId + ' reason=' + info.reason + ' active=' + isActive + ' url=' + String(targetUrl).slice(0, 90));
+      if (!_recoveryAllowed(idx)) {
+        console.warn('[RECOVER] attempt limit reached for tab ' + idx + '; not retrying');
+        if (isActive) { try { showToast('This page keeps crashing. Try reloading it.', 'error'); } catch(e) {} }
+        return;
+      }
+      if (state.tabs[idx] && !state.tabs[idx].url && targetUrl) state.tabs[idx].url = targetUrl;
+      var rebuilt = _rebuildTabWebview(idx, targetUrl);
+      if (rebuilt && isActive) { try { showToast('This tab crashed \u2014 restored.'); } catch(e) {} }
     });
   }
 
@@ -20601,8 +20711,8 @@
         applyWallpaper(saved);
       }
     } else {
-      // Default wallpaper for new/clean profiles: use the Gemini image
-      applyWallpaper(WALLPAPERS[0]);
+      // Default wallpaper for new/clean profiles: the moon + poppy landscape
+      applyWallpaper("download (8).jpg");
     }
   })();
 
@@ -22425,6 +22535,15 @@
     // Debounce rapid navigations (per tab, so two tabs may both load a URL)
     if (_navPending && _navPending.idx === state.activeIdx && _navPending.url === url) return;
     _navPending = { idx: state.activeIdx, url: url };
+    // Record the URL on the tab itself. It must not depend only on the guest's
+    // did-navigate event: a freshly created <webview> can navigate before its
+    // listeners are attached on dom-ready, which left new tabs with url=null.
+    // Returning to such a tab then showed the start page and left the other
+    // tab's view on screen, which is exactly "switching tabs lost my page".
+    if (state.tabs[state.activeIdx]) {
+      state.tabs[state.activeIdx].url = url;
+      state.tabs[state.activeIdx].lastUrl = url;
+    }
     // An explicit website navigation leaves the separate ESTA view. The active
     // conversation stays saved so the ESTA button can bring it straight back.
     exitEstaForSite();
