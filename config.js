@@ -8,13 +8,13 @@
 window.NEXORA_SITE = {
   githubRepoUrl: "https://github.com/khanhishan70-stack/NEXORA-Browser",
 
-  releasesUrl: "https://github.com/khanhishan70-stack/NEXORA-Browser/releases/tag/v1.2.3",
+  releasesUrl: "https://github.com/khanhishan70-stack/NEXORA-Browser/releases/tag/v1.2.4",
 
-  // Portable ZIP for the published v1.2.3 build (bundled backend, no Python needed):
+  // Portable ZIP for the published v1.2.4 build (bundled backend, no Python needed):
   // extract, open "NEXORA Browser", run launch.bat (or NEXORA.exe).
-  windowsInstallerUrl: "https://github.com/khanhishan70-stack/NEXORA-Browser/releases/download/v1.2.3/NEXORA_Browser_20261129_2056.zip",
+  windowsInstallerUrl: "https://github.com/khanhishan70-stack/NEXORA-Browser/releases/download/v1.2.4/NEXORA_Browser_20261130_1831.zip",
 
-  releaseInfo: { version: "1.2.3", date: "2026-11-29", size: "327 MB", arch: "Windows x64" },
+  releaseInfo: { version: "1.2.4", date: "2026-11-30", size: "327 MB", arch: "Windows x64" },
 
   // Contact for security reports, when available.
   securityContact: "",
