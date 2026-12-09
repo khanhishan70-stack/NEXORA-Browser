@@ -104,14 +104,25 @@
       .then(function (rels) {
         var total = 0, version = 0;
         var tag = cfg.releaseInfo && cfg.releaseInfo.version ? 'v' + cfg.releaseInfo.version : null;
+        var shownTag = null;
         (rels || []).forEach(function (rel) {
           var n = 0;
           (rel.assets || []).forEach(function (a) { n += Number(a.download_count || 0); });
           total += n;
-          if (tag && rel.tag_name === tag) version = n;
+          if (tag && rel.tag_name === tag) { version = n; shownTag = tag; }
         });
+        // The version shown on the site may not be published yet (the ZIP is
+        // still uploading). Fall back to the newest release that exists so the
+        // counter reports a real number instead of 0.
+        if (!shownTag && rels && rels.length) {
+          var newest = rels[0];
+          var newestN = 0;
+          (newest.assets || []).forEach(function (a) { newestN += Number(a.download_count || 0); });
+          version = newestN;
+          shownTag = newest.tag_name;
+        }
         line.textContent = 'Downloaded ' + total.toLocaleString('en-US') + ' times in total'
-          + (tag ? ' (' + version.toLocaleString('en-US') + ' on ' + tag + ')' : '')
+          + (shownTag ? ' (' + version.toLocaleString('en-US') + ' on ' + shownTag + ')' : '')
           + ' — live from GitHub.';
       })
       .catch(function () {
