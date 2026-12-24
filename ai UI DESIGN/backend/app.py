@@ -978,6 +978,183 @@ class _LazyGroqClient:
 
 client = _LazyGroqClient()
 
+# ===== FREE PUBLIC AI (no key, no install) =====
+# A new user's PC has no Groq key and usually no local model, so the previous chain
+# ended in an "I'm offline" message that made the whole assistant look broken.
+# This keyless provider answers immediately on any machine with internet.
+# Order stays: owner's Groq key -> this free lane -> local Ollama (private/offline).
+# The free lane is a public service (promptions leave the machine), so it can be
+# switched off with FREE_AI_ENABLED=0 and it is never used when a key exists.
+FREE_AI_ENABLED = os.getenv("FREE_AI_ENABLED", "1").strip().lower() not in ("0", "false", "no", "off")
+FREE_AI_URL = os.getenv("FREE_AI_URL", "https://text.pollinations.ai/openai").strip()
+FREE_AI_MODEL = os.getenv("FREE_AI_MODEL", "openai-fast").strip()
+# Two independent keyless hosts: the public lanes rate-limit per IP, so when one
+# says "slow down" the next message goes to the other instead of failing the user.
+FREE_AI_PROVIDERS = [
+    {"name": "pollinations", "url": FREE_AI_URL, "model": FREE_AI_MODEL},
+    {
+        "name": "llm7",
+        "url": os.getenv("FREE_AI_URL2", "https://api.llm7.io/v1/chat/completions").strip(),
+        "model": os.getenv("FREE_AI_MODEL2", "mistral-Nemo-Instruct-2407").strip(),
+    },
+]
+_FREE_AI_COOLDOWN = {}  # provider name -> epoch seconds until which it is skipped
+_FREE_AI_RETRY_AT = 0.0  # epoch when the free lane can be used again (0 = not limited)
+# Hard caps so a rate-limited free host can never hang the chat window: at most one short
+# wait, and a whole budget for the free lane. Beyond that we answer immediately with the
+# exact number of seconds to wait instead of pretending to work.
+FREE_AI_MAX_WAIT_S = max(0, env_int("FREE_AI_MAX_WAIT_S", 8))
+FREE_AI_TOTAL_BUDGET_S = max(5, env_int("FREE_AI_TOTAL_BUDGET_S", 20))
+_OLLAMA_PROBE = {"at": 0.0, "ok": False}
+
+
+def _free_ai_wait_seconds():
+    """Seconds until the free lane accepts a request again, rounded up to 5 s (0 = ready)."""
+    import time
+    left = _FREE_AI_RETRY_AT - time.time()
+    return 0 if left <= 0 else int((left + 4) // 5 * 5)
+
+
+def _ollama_available():
+    """True when a local Ollama is up AND the offline model is installed (60 s cache).
+
+    A one-page probe, so the chat path does not pay for it on every message."""
+    import time
+    import urllib.request
+    now = time.time()
+    if now - _OLLAMA_PROBE["at"] < 60:
+        return _OLLAMA_PROBE["ok"]
+    ok = False
+    try:
+        with urllib.request.urlopen(f"{OLLAMA_URL}/api/tags", timeout=1.5) as resp:
+            data = json.loads(resp.read().decode("utf-8", "replace"))
+        wanted = str(OLLAMA_OFFLINE_MODEL).split(":")[0]
+        ok = any(wanted in str(m.get("name", "")) for m in (data.get("models") or []))
+    except Exception:
+        ok = False
+    _OLLAMA_PROBE["at"] = now
+    _OLLAMA_PROBE["ok"] = ok
+    return ok
+
+
+def _public_ai_complete(system_prompt, user_message, max_tok=512, history=None):
+    """One keyless completion, trying each free provider in order. Text or None.
+
+    Never raises: a busy, slow or unreachable free service must fall through to the
+    next provider instead of surfacing a stack trace in the chat window. A host that
+    asks us to slow down is skipped until its Retry-After has passed."""
+    if not FREE_AI_ENABLED:
+        return None
+    import time
+    import urllib.error
+    import urllib.request
+    messages = [{"role": "system", "content": str(system_prompt)[:2000]}]
+    if history:
+        messages = messages + [
+            {"role": m.get("role", "user"), "content": str(m.get("content", ""))[:1500]}
+            for m in history[-10:] if m.get("content")
+        ]
+    messages.append({"role": "user", "content": user_message})
+    tokens = max(64, min(int(max_tok or 512), 1536))
+    global _FREE_AI_RETRY_AT
+    _FREE_AI_RETRY_AT = 0.0
+    deadline = time.time() + FREE_AI_TOTAL_BUDGET_S
+    delayed = None  # (provider, seconds) to retry once if every lane is busy
+    for prov in FREE_AI_PROVIDERS:
+        name = prov["name"]
+        wait = _FREE_AI_COOLDOWN.get(name, 0) - time.time()
+        if wait > 0:
+            print(f"[AI] Free AI {name} cooling down for {int(wait)}s - trying next")
+            continue
+        remaining = deadline - time.time()
+        if remaining < 3:
+            print("[AI] Free AI budget exhausted - answering without waiting further")
+            break
+        payload = json.dumps({
+            "model": prov["model"],
+            "messages": messages,
+            "temperature": 0.7,
+            "max_tokens": tokens,
+        }).encode("utf-8")
+        req = urllib.request.Request(
+            prov["url"],
+            data=payload,
+            headers={"Content-Type": "application/json", "User-Agent": "NEXORA-Browser"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=min(15, max(3, remaining))) as resp:
+                data = json.loads(resp.read().decode("utf-8", "replace"))
+            choices = data.get("choices") or []
+            msg = (choices[0].get("message") if choices and isinstance(choices[0], dict) else None) or {}
+            content = strip_think_tags(str(msg.get("content") or "")).strip()
+            if content:
+                _FREE_AI_RETRY_AT = 0.0
+                print(f"[AI] SUCCESS from free AI {name} "
+                      f"(model={data.get('model', prov['model'])}, {len(content)} chars)")
+                return content
+            print(f"[AI] Free AI {name} returned an empty answer - trying next")
+        except urllib.error.HTTPError as e:
+            retry = 30
+            try:
+                retry = max(5, min(int(float(e.headers.get("Retry-After") or 30)), 120))
+            except Exception:
+                pass
+            _FREE_AI_COOLDOWN[name] = time.time() + retry
+            print(f"[AI] Free AI {name} unavailable: HTTP {e.code}; skipping it for {retry}s")
+            if e.code in (402, 429):
+                if delayed is None or retry < delayed[1]:
+                    delayed = (prov, retry)
+        except Exception as e:
+            print(f"[AI] Free AI {name} failed: {e}")
+
+    # The user can be served as soon as ANY lane is free, so the reported wait is the
+    # shortest cooldown, not the slowest one.
+    now = time.time()
+    ready = [(n, u) for n, u in _FREE_AI_COOLDOWN.items() if u > now]
+    prov = None
+    wait_s = 0
+    if ready:
+        name, until = min(ready, key=lambda np: np[1])
+        _FREE_AI_RETRY_AT = until
+        wait_s = max(1, int(until - now))
+        prov = next((p for p in FREE_AI_PROVIDERS if p["name"] == name), None)
+    elif delayed:
+        prov, wait_s = delayed
+
+    # Wait out only a SHORT cooldown (never more than FREE_AI_MAX_WAIT_S, never past the
+    # budget). A longer one is answered immediately with the number of seconds to wait,
+    # because a 45 s spinner looks like a hang.
+    if prov and 0 < wait_s <= FREE_AI_MAX_WAIT_S and now < deadline - 3:
+        print(f"[AI] All free lanes busy - waiting {wait_s}s for {prov['name']} and retrying once")
+        time.sleep(wait_s)
+        _FREE_AI_COOLDOWN.pop(prov["name"], None)
+        payload = json.dumps({
+            "model": prov["model"],
+            "messages": messages,
+            "temperature": 0.7,
+            "max_tokens": tokens,
+        }).encode("utf-8")
+        try:
+            req = urllib.request.Request(
+                prov["url"],
+                data=payload,
+                headers={"Content-Type": "application/json", "User-Agent": "NEXORA-Browser"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=min(15, max(3, deadline - time.time()))) as resp:
+                data = json.loads(resp.read().decode("utf-8", "replace"))
+            choices = data.get("choices") or []
+            msg = (choices[0].get("message") if choices and isinstance(choices[0], dict) else None) or {}
+            content = strip_think_tags(str(msg.get("content") or "")).strip()
+            if content:
+                _FREE_AI_RETRY_AT = 0.0
+                print(f"[AI] SUCCESS from free AI {prov['name']} after waiting ({len(content)} chars)")
+                return content
+        except Exception as e:
+            print(f"[AI] Free AI {prov['name']} retry failed: {e}")
+    return None
+
 # Initialize pygame mixer for sounds (pygame is imported lazily too)
 class _LazyPygame:
     """Proxy that imports pygame on first use; None-like if unavailable."""
@@ -1724,6 +1901,18 @@ def ask_ai(question, personality=None, style=None, page_context="", url="", allo
     if result:
         return result
 
+    # Free public AI: works on a brand-new PC with no key and no local model.
+    # If a local model is already installed it wins: unlimited and private, where the
+    # public lanes are rate-limited to roughly one message every 30-45 seconds.
+    if _ollama_available():
+        print("[AI] Local model is available - skipping the rate-limited public lane")
+    else:
+        if not groq_api_key:
+            print("[AI] No Groq key - using the keyless free AI lane")
+        public_result = _public_ai_complete(system_prompt, user_message, max_tok, history=history)
+        if public_result:
+            return public_result
+
     # Last resort: Ollama local (use the tuned offline model + light context so
     # a normal PC doesn't choke with a giant KV-cache)
     print("[AI] All Groq models failed - falling back to Ollama local")
@@ -1759,9 +1948,16 @@ def ask_ai(question, personality=None, style=None, page_context="", url="", allo
     except Exception as e:
         print(f"[AI] Ollama fallback failed: {e}")
 
-    return ("I'm offline right now (no cloud key and no local model reachable). "
-            "Run launch.bat once - it sets up the free offline AI automatically - "
-            "or add a GROQ_API_KEY in backend/.env for cloud chat.")
+    wait_s = _free_ai_wait_seconds()
+    if wait_s:
+        tip = ("" if groq_api_key else
+               " Want instant replies instead? A free key from https://console.groq.com, pasted as "
+               "GROQ_API_KEY in ai UI DESIGN/backend/.env, removes this wait.")
+        return (f"The free AI is rate-limited right now - wait about {wait_s} seconds and send "
+                f"that again, and I'll answer. Everything else in the browser keeps working." + tip)
+    return ("I couldn't reach an AI service just now. The browser itself is fine - only the "
+            "assistant is offline. Check your internet connection and send that again in a few "
+            "seconds.")
 
 LIVE_SEARCH_INSTRUCTION = """
 ## You HAVE Live Web Access (IMPORTANT)
@@ -1836,7 +2032,11 @@ def _answer_with_live_results(question, search_query, results, max_tok, personal
         "user's question using them, citing sources with URLs, and clearly note any "
         "facts that are time-sensitive or dated."
     )
-    return _groq_complete(research_sys, research_prompt, max(1024, max_tok), history=history)
+    answer = _groq_complete(research_sys, research_prompt, max(1024, max_tok), history=history)
+    if answer:
+        return answer
+    # Same grounding, different provider: a keyless user still gets today's facts.
+    return _public_ai_complete(research_sys, research_prompt, max(1024, max_tok), history=history)
 
 def _groq_complete(system_prompt, user_message, max_tok=512, history=None):
     """One Groq completion with model retries. Returns stripped content or None.
@@ -1848,6 +2048,10 @@ def _groq_complete(system_prompt, user_message, max_tok=512, history=None):
     if history:
         messages = messages + history
     messages.append({"role": "user", "content": user_message})
+    if not groq_api_key:
+        # Without a key every attempt raises immediately, and the sleeps below would
+        # add several seconds of dead time before the free/locally hosted fallback runs.
+        return None
     models = ["qwen/qwen3.8-27b", "qwen/qwen3.6-27b"]
     for model in models:
         for attempt in range(2):
@@ -2245,7 +2449,12 @@ def try_quick_keyboard_mouse_command(message, message_lower):
             return "I moved the mouse in a small pattern so you can see I am working on your task."
         return "Cursor animation is off (set CURSOR_TASK_ANIMATION=1 in backend/.env to enable it)."
 
-    sw, sh = pyautogui.size()
+    # Automation is optional: a bundled build without the mouse stack must still chat.
+    # Returning None here means "not a mouse command", never a chat failure.
+    try:
+        sw, sh = pyautogui.size()
+    except Exception:
+        return None
 
     m = re.match(
         r"^(move|drag)\s+(?:the\s+)?(?:mouse|cursor)\s+to\s+(?:the\s+)?(?:center|middle)(?:\s+of\s+(?:the\s+)?screen)?\s*$",

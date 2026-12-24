@@ -1,6 +1,6 @@
 {
   "name": "nexora",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "description": "NEXORA Browser – AI-powered browser by HISHAN KHAN",
   "productName": "NEXORA Browser",
   "main": "main.js",
@@ -18,10 +18,8 @@
     "@cliqz/adblocker-electron": "^1.34.0",
     "@cliqz/adblocker-extended-selectors": "^1.34.0",
     "@distube/ytdl-core": "^4.16.12",
-    "@ffmpeg-installer/ffmpeg": "^1.1.0",
     "adm-zip": "^0.5.18",
     "dompurify": "^3.4.11",
-    "highlight.js": "^11.11.1",
     "marked": "^12.0.1",
     "ytdl-core": "^4.11.5"
   }

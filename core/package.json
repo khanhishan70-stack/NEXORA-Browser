@@ -1,0 +1,17 @@
+{
+  "name": "@nexora/core",
+  "version": "0.1.0",
+  "private": true,
+  "description": "NEXORA Resilience Core — engine-independent crash detection, early warning, resource policy and recovery coordination",
+  "main": "dist/src/index.js",
+  "types": "dist/src/index.d.ts",
+  "scripts": {
+    "build": "tsc -p .",
+    "typecheck": "tsc -p . --noEmit",
+    "test": "tsc -p . && node --test \"dist/tests/*.test.js\""
+  },
+  "devDependencies": {
+    "typescript": "^5.9.0",
+    "@types/node": "^24.0.0"
+  }
+}
